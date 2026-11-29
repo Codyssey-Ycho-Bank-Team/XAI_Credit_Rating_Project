@@ -6,17 +6,21 @@
   ③ Test로 평가 (AUC, KS, Precision, Recall, F1) + Train/Test 예측 분포 PSI
   ④ models/{모델명}_{버전}.joblib 으로 저장 (API에서 불러갈 파일)
   ⑤ MLflow에 데이터 설정 / params / metrics / 모델 파일 / 전처리기 기록 (실험은 모델별로 만든다)
--> fold별 CV AUC를 ANOVA(src/statistics/anova.py 검증 2)로 비교해 고른 모델을 Model Registry에 등록한다
-   (alias production + 태그 stage: Production). 평균 1위와 유의한 차이가 없으면 기존 최종 모델(config DEFAULT_FINAL_MODEL)을 유지한다.
+-> fold별 CV AUC를 ANOVA(src/statistics/anova.py 검증 2와 같은 함수)로 비교해 고른 알고리즘을 로그로 남긴다.
+   평균 1위와 유의한 차이가 없으면 기존 최종 모델(config DEFAULT_FINAL_MODEL)을 유지한다.
+   여기서 저장한 모델은 완화 전 모델이다. 최종 모델은 고른 알고리즘을 Reweighting 가중치로 다시 학습한 완화 모델이고,
+   Model Registry 등록(alias production + 태그 stage: Production)은 src/fairness/mitigation.py가 한다.
 
 하이퍼파라미터와 불균형 처리 방식은 tune.py가 저장한 models/best_params.json을 읽는다.
 최종 모델 선택은 Test가 아닌 CV AUC로 한다. Test로 고르면 Test 정보가 선택에 쓰여 성능이 부풀려진다.
 
 실행 (프로젝트 루트에서):
-  python -m src.data.pipeline           # 전처리 결과물(data/processed) 만들기
-  docker-compose up -d mlflow           # MLflow 서버 켜기
-  python -X utf8 -m src.models.tune     # 튜닝 -> models/best_params.json
+  python -m src.data.pipeline                 # 전처리 결과물(data/processed) 만들기
+  docker-compose up -d mlflow                 # MLflow 서버 켜기
+  python -X utf8 -m src.models.tune           # 튜닝 -> models/best_params.json
   python -m src.models.train
+  python -X utf8 -m src.statistics.anova      # ANOVA -> models/anova_results_v1.0.json
+  python -X utf8 -m src.fairness.mitigation   # 최종 모델(완화 모델) 학습·저장, Registry 등록
 """
 
 import logging
@@ -31,7 +35,7 @@ from src.config import CV_FOLDS, FEATURE_GROUPS, MODEL_DIR, PREPROCESSOR_PATH, R
 from src.data.pipeline import load_processed_splits
 from src.models.estimators import build_final_model, load_best_params
 from src.models.metrics import calculate_psi, classification_metrics
-from src.models.tracking import log_data_settings, log_model, register_final_model, start_experiment, start_run
+from src.models.tracking import log_data_settings, log_model, start_experiment, start_run
 from src.statistics.anova import one_way_anova, select_algorithm
 
 logger = logging.getLogger(__name__)
@@ -125,15 +129,15 @@ def main() -> None:
         for name, (model, imbalance_method) in build_models(scale_pos_weight).items()
     ]
 
-    # 최종 모델 선정: 알고리즘별 fold AUC를 ANOVA로 비교한다 (src/statistics/anova.py와 같은 함수, 같은 규칙)
+    # 알고리즘 선정: 알고리즘별 fold AUC를 ANOVA로 비교한다 (src/statistics/anova.py와 같은 함수, 같은 규칙. 여기서는 가중치 없이 학습한 CV)
+    # Registry에는 등록하지 않는다. 최종 모델(이 알고리즘의 Reweighting 완화 모델)은 src/fairness/mitigation.py가 등록한다.
     test = one_way_anova({r['name']: r['cv_scores'] for r in results})
     selected = select_algorithm(test)
     best = next(r for r in results if r['name'] == selected)
     logger.info(
-        'ANOVA F %.3f, p %.3g -> 최종 모델: %s (CV AUC %.4f)',
+        'ANOVA F %.3f, p %.3g -> 선정 알고리즘: %s (CV AUC %.4f). 최종 모델 등록: python -X utf8 -m src.fairness.mitigation',
         test['f_statistic'], test['p_value'], selected, best['cv_auc_mean'],
     )
-    register_final_model(best['run_id'])
 
 
 if __name__ == '__main__':

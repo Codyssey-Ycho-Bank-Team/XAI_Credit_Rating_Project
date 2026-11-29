@@ -18,7 +18,7 @@ Kaggle 데이터에는 `cs-training.csv`와 `cs-test.csv`가 있습니다. `cs-t
 | 단계 | 상태 |
 | --- | --- |
 | 데이터 파이프라인 (로더, 시뮬레이터, 전처리, 분할) | ✅ 완료 |
-| 모델 학습 (LR, XGBoost, LightGBM) | ✅ 완료 (최종: XGBoost, Test AUC 0.8637) |
+| 모델 학습 (LR, XGBoost, LightGBM) | ✅ 완료 (최종: XGBoost + Reweighting 완화 모델, Test AUC 0.8545) |
 | MLflow 실험 추적 | ✅ 완료 (튜닝·최종 학습 기록, Registry 등록) |
 | XAI (SHAP, 거절 사유) | ✅ 완료 (전역·지역 SHAP 그림, 거절 사유 Top 5 `src/explainer/`) |
 | 공정성 검증, Bias Mitigation | ✅ 완료 (DI Ratio·Equalized Odds, Reweighting `src/fairness/`) |
@@ -92,7 +92,7 @@ docker-compose up -d mlflow
 
 ```bash
 python -X utf8 -m src.models.tune     # 모델 3개 × 불균형 처리 2가지 튜닝 -> models/best_params.json (약 15~20분)
-python -m src.models.train            # 최종 모델 3개 학습·평가·저장 -> ANOVA로 고른 모델을 Registry에 등록
+python -m src.models.train            # 모델 3개(완화 전) 학습·평가·저장 -> ANOVA로 알고리즘 선정
 ```
 
 - `-X utf8`: 한글 Windows에서 scikit-learn이 내부 파일을 cp949로 읽다가 MLflow autolog가 멈추는 문제를 막습니다.
@@ -111,7 +111,8 @@ python -X utf8 -m src.statistics.anova   # 검증 1·2 -> models/anova_results_v
 | 검증 2 | 알고리즘별: LR / XGBoost / LightGBM (통합 22개) | 최종 알고리즘 선정 근거 |
 
 - 그룹마다 5-Fold Stratified CV의 fold별 AUC 5개로 One-way ANOVA(F-통계량, p-value, η²)를 계산하고, p < 0.05면 Tukey HSD 사후 검정을 합니다.
-- 최종 알고리즘: 평균 AUC 1위와 유의한 차이가 없으면 기존 최종 모델(`config.py`의 `DEFAULT_FINAL_MODEL`)을 유지하고, 유의하게 낮을 때만 1위로 바꿉니다. `train.py`도 같은 규칙으로 Registry에 등록합니다.
+- 최종 모델과 같이 모든 모델을 Reweighting 가중치로 학습합니다 (AUC는 가중치 없이 계산). `run_anova(reweighting=False)`면 가중치 없이 학습합니다.
+- 최종 알고리즘: 평균 AUC 1위와 유의한 차이가 없으면 기존 최종 모델(`config.py`의 `DEFAULT_FINAL_MODEL`)을 유지하고, 유의하게 낮을 때만 1위로 바꿉니다. `train.py`도 같은 규칙으로 알고리즘을 고릅니다. 최종 모델의 Registry 등록은 9번(`src.fairness.mitigation`)에서 합니다.
 - API에서는 저장된 결과를 그대로 돌려주면 됩니다 (데이터 파일 불필요).
 
 ```python
@@ -155,7 +156,7 @@ result = explain({"age": 29, "MonthlyIncome": 2500, ..., "telecom_payment_rate":
 #### 9. 공정성 검증, Bias Mitigation
 
 ```bash
-python -X utf8 -m src.fairness.mitigation   # 완화 전/후 비교 -> models/fairness_results_v1.0.json
+python -X utf8 -m src.fairness.mitigation   # 완화 전/후 비교 -> models/fairness_results_v1.0.json, 최종 모델 저장·Registry 등록 (MLflow 서버 필요)
 python -X utf8 notebooks/10_fairness.py     # 완화 전/후 비교표(Test·Validation), bias_ratio 효과 확인
 ```
 
@@ -164,9 +165,10 @@ python -X utf8 notebooks/10_fairness.py     # 완화 전/후 비교표(Test·Val
 | 보호 속성 | 성별(female/male), 연령대(20-34/35-54/55+). 보호 집단은 female, 20-34 (`config.py`의 `PROTECTED_GROUPS`) |
 | DI Ratio | 보호 집단 승인율 ÷ 비보호 집단 승인율. 0.8 미만 또는 1.25 초과면 WARNING 로그 |
 | Equalized Odds | 집단 간 TPR(정상 고객 승인율) 차이, FPR(부도 고객 승인율) 차이. 0.10 초과면 WARNING 로그 |
-| 완화 | Reweighting: 연령대 × 정답 조합마다 가중치를 주고 다시 학습 (`models/xgboost_reweighted_v1.0.joblib`). 최종 모델은 바꾸지 않음 |
+| 완화 | Reweighting: 연령대 × 정답 조합마다 가중치를 주고 다시 학습 (`models/xgboost_reweighted_v1.0.joblib`) |
+| 최종 모델 | 완화 후 모델 (`config.py`의 `FINAL_MODEL_PATH`, Registry `credit_risk_model@production`). Test 연령대 DI 0.69 → 0.90, AUC 0.8637 → 0.8545 |
 
-API에서는 저장된 결과를 그대로 돌려주면 됩니다 (데이터 파일 불필요). `/fairness`는 `before`, `/fairness/mitigation`은 `before`와 `after`를 씁니다.
+API에서는 저장된 결과를 그대로 돌려주면 됩니다 (데이터 파일 불필요). `/fairness`는 최종 모델인 `after`, `/fairness/mitigation`은 `before`와 `after`를 씁니다.
 
 ```python
 from src.fairness.mitigation import load_fairness_results
@@ -191,11 +193,11 @@ XAI_Credit_Rating_Project/
 ├── mlflow_data/                 # MLflow 기록 (mlflow.db + artifacts/), Git에 올림. 첫 학습 때 생성
 ├── models/
 │   ├── preprocessor_v1.0.joblib # 학습된 전처리기 (API에서 새 고객 변환용)
-│   ├── {모델명}_v1.0.joblib     # 최종 모델 3개 (logistic_regression, xgboost, lightgbm)
+│   ├── {모델명}_v1.0.joblib     # 완화 전 모델 3개 (logistic_regression, xgboost, lightgbm)
 │   ├── best_params.json         # 튜닝 결과 (모델별 불균형 처리 방식, 하이퍼파라미터, fold별 CV AUC)
 │   ├── anova_results_v1.0.json  # ANOVA 검증 1·2 결과 (API /anova용)
 │   ├── fairness_results_v1.0.json # 공정성 완화 전/후 결과 (API /fairness, /fairness/mitigation용)
-│   ├── xgboost_reweighted_v1.0.joblib # Reweighting으로 다시 학습한 비교용 모델 (최종 모델 아님)
+│   ├── xgboost_reweighted_v1.0.joblib # 최종 모델: Reweighting으로 다시 학습한 완화 모델 (Registry production)
 │   └── reason_reference_v1.0.json # 거절 사유 비교 기준값 (승인 고객의 연령대별 중앙값)
 ├── notebooks/
 │   ├── eda.ipynb                # EDA: 컬럼별 전처리 규칙과 근거
@@ -221,11 +223,11 @@ XAI_Credit_Rating_Project/
 │   │   └── reasons.py           # 거절 사유 Top 5 자연어 생성 (API /explain용 explain())
 │   ├── fairness/
 │   │   ├── metrics.py           # 집단별 승인율·TPR·FPR, DI Ratio, Equalized Odds (기준을 벗어나면 WARNING)
-│   │   └── mitigation.py        # Reweighting 완화 전/후 비교 (API /fairness용 load_fairness_results())
+│   │   └── mitigation.py        # Reweighting 완화 전/후 비교, 최종 모델 저장·Registry 등록 (API /fairness용 load_fairness_results())
 │   ├── models/
 │   │   ├── estimators.py        # 모델별 탐색 범위, 불균형 처리 방식, 모델 생성 (tune·train 공통)
 │   │   ├── tune.py              # 모델 3개 × 불균형 처리 2가지 튜닝 -> best_params.json
-│   │   ├── train.py             # 최종 학습·평가·저장, MLflow 기록, ANOVA로 고른 모델 Registry 등록
+│   │   ├── train.py             # 모델 3개(완화 전) 학습·평가·저장, MLflow 기록, ANOVA로 알고리즘 선정
 │   │   ├── metrics.py           # AUC, KS, Precision, Recall, F1, PSI 계산
 │   │   └── tracking.py          # MLflow 연결, run 시작, 데이터 설정·모델 기록, 최종 모델 등록
 │   └── statistics/
@@ -275,7 +277,7 @@ XAI_Credit_Rating_Project/
 
 **목표보다 낮게 나오는 이유와 용인하는 이유**
 - 대안 변수는 신용 점수로만 만들고 타겟을 직접 섞지 않습니다. 그래서 타겟과의 상관은 신용 점수 자체의 상관(r ≈ 0.34)을 넘을 수 없고, Copula 변환(Beta, Poisson 등)을 거치며 조금 더 낮아집니다.
-- 타겟을 직접 섞어 0.3 ~ 0.5를 맞추면, 5개 변수에 같은 타겟이 쌓여 통합 모델 AUC가 0.90까지 올라갑니다. 대안 변수만 쓴 모델이 전통 변수 모델보다 높아지는, 현실적이지 않은 결과입니다. 섞지 않으면 통합 AUC는 0.86입니다 (XGBoost, Test).
+- 타겟을 직접 섞어 0.3 ~ 0.5를 맞추면, 5개 변수에 같은 타겟이 쌓여 통합 모델 AUC가 0.90까지 올라갑니다. 대안 변수만 쓴 모델이 전통 변수 모델보다 높아지는, 현실적이지 않은 결과입니다. 섞지 않으면 통합 AUC는 0.86입니다 (XGBoost 완화 전, Test).
 - 과제의 생성 로직 표도 `regular_payment_count`와 `app_login_frequency`는 타겟 없이 소득·연령대로만 만들어, 이 두 변수의 상관이 0.3에 못 미치는 설계입니다.
 - 하한에서 가장 멀리 벗어난 변수도 0.05 이내(−0.254)입니다.
 
@@ -345,11 +347,11 @@ register_final_model(run.info.run_id)               # 최종 모델 1개만 등�
 | 항목 | 규칙 |
 | --- | --- |
 | 실험 | 모델별 3개: `logistic_regression`, `xgboost`, `lightgbm` |
-| run 구분 태그 | `run_type` (`tuning` / `final`), `imbalance_method`, `feature_group`. 튜닝 run 아래의 하위 run은 탐색한 조합 하나하나입니다 |
-| params | 하이퍼파라미터, 불균형 처리 방법, 피처 그룹, 데이터 설정(`log_data_settings()`) |
-| metrics | `cv_auc`(fold별), `cv_auc_mean`, `cv_auc_std`, `test_auc`, `test_ks`, `test_precision`, `test_recall`, `test_f1`, `psi_train_test` |
-| artifacts | 모델 파일 (`log_model()`) |
-| 최종 모델 | ANOVA로 고른 모델을 `register_final_model()`로 `credit_risk_model`에 등록 (alias `production`, 태그 `stage: Production`). 다시 등록하면 예전 버전의 태그는 `stage: Archived`로 바뀝니다. |
+| run 구분 태그 | `run_type` (`tuning` / `final`), `imbalance_method`, `feature_group`, 최종 모델 run은 `mitigation: reweighting`. 튜닝 run 아래의 하위 run은 탐색한 조합 하나하나입니다 |
+| params | 하이퍼파라미터, 불균형 처리 방법, 피처 그룹, 데이터 설정(`log_data_settings()`). 최종 모델 run은 완화 방법·속성·가중치도 기록 |
+| metrics | `cv_auc`(fold별), `cv_auc_mean`, `cv_auc_std`, `test_auc`, `test_ks`, `test_precision`, `test_recall`, `test_f1`, `psi_train_test`. 최종 모델 run은 `test_age_group_di_ratio` 등 공정성 지표도 기록 |
+| artifacts | 모델 파일 (`log_model()`), 전처리기. 최종 모델 run은 `fairness_results_v1.0.json`도 기록 |
+| 최종 모델 | Reweighting 완화 모델을 `src/fairness/mitigation.py`가 `register_final_model()`로 `credit_risk_model`에 등록 (버전 3, alias `production`, 태그 `stage: Production`). 다시 등록하면 예전 버전의 태그는 `stage: Archived`로 바뀝니다. |
 
 ### 주의할 점
 

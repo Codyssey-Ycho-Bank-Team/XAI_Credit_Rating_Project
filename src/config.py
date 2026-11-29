@@ -16,6 +16,7 @@ HOME_CREDIT_BUREAU_PATH = HOME_CREDIT_PATH / "bureau.csv"                   # CB
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"         # 파이프라인 결과(parquet, metadata.json) 저장 폴더
 MODEL_DIR = PROJECT_ROOT / "models"                         # 학습된 모델 저장 폴더
 PREPROCESSOR_PATH = MODEL_DIR / "preprocessor_v1.0.joblib"  # 학습된 전처리기 저장 경로
+FINAL_MODEL_PATH = MODEL_DIR / "xgboost_reweighted_v1.0.joblib"   # 실제 심사에 쓰는 최종 모델: Reweighting 완화 모델 (src/fairness/mitigation.py가 저장·Registry 등록)
 ANOVA_RESULTS_PATH = MODEL_DIR / "anova_results_v1.0.json"  # ANOVA 검증 결과 저장 경로 (API /anova가 읽는다)
 FAIRNESS_RESULTS_PATH = MODEL_DIR / "fairness_results_v1.0.json"   # 공정성 완화 전/후 결과 저장 경로 (API /fairness, /fairness/mitigation이 읽는다)
 

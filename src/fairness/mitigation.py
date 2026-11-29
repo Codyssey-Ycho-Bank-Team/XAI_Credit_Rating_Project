@@ -1,17 +1,24 @@
 """Bias Mitigation: Reweighting (Kamiran & Calders, 2012). API(/fairness, /fairness/mitigation)는 load_fairness_results()로 저장된 결과를 읽는다.
+완화 후 모델이 실제 심사에 쓰는 최종 모델이다 (src/config.py FINAL_MODEL_PATH, Registry credit_risk_model@production).
 
 흐름:
-  ① 지금 최종 모델(ANOVA로 고른 알고리즘, models/{알고리즘}_v1.0.joblib)로 완화 전 지표를 계산한다
-  ② Train에서 보호 속성(MITIGATION_ATTRIBUTE) × 정답 조합마다 가중치를 계산해, 최종 모델과 같은 설정으로 다시 학습한다 (완화 후 모델)
+  ① 완화 전 모델(ANOVA로 고른 알고리즘을 가중치 없이 학습한 모델, models/{알고리즘}_v1.0.joblib)로 완화 전 지표를 계산한다
+  ② Train에서 보호 속성(MITIGATION_ATTRIBUTE) × 정답 조합마다 가중치를 계산해, 같은 설정(best_params.json)으로 다시 학습한다 (완화 후 모델)
   ③ 두 모델을 같은 threshold(train.py DECISION_THRESHOLD)로 Test에서 비교한다: 성능 + 보호 속성별 DI Ratio, Equalized Odds
-  ④ models/fairness_results_v1.0.json에 저장하고, 완화 후 모델은 models/{알고리즘}_reweighted_v1.0.joblib로 따로 저장한다
-     (최종 모델과 Registry는 바꾸지 않는다)
+  ④ models/fairness_results_v1.0.json에 저장하고, 완화 후 모델은 models/{알고리즘}_reweighted_v1.0.joblib로 저장한다
+  ⑤ 완화 후 모델을 MLflow에 기록하고 Model Registry에 최종 모델로 등록한다 (alias production + 태그 stage: Production)
+
+완화 후 모델을 최종 모델로 쓰는 이유 (2026-11-28 결정, 근거: notebooks/10_fairness.py):
+  완화 전 모델은 연령대 DI 0.69, TPR·FPR 차이 0.30·0.31로 공정성 기준 밖이다 (20-34 승인율 55%, 55+ 89%).
+  완화 후 모델은 세 기준을 모두 충족하고, AUC·KS도 과제 목표(0.78, 0.28)를 넘는다.
+  대가: Test AUC 0.8637 -> 0.8545, 승인 고객 부도율 1.98% -> 2.22%
 
 Reweighting 가중치: w(집단 a, 정답 y) = P(a) × P(y) ÷ P(a, y)
   가중치를 주면 학습 데이터에서 집단과 정답이 서로 독립이 된다 (모든 집단의 부도율이 전체 부도율과 같아진다).
   예측 때는 집단 정보가 필요 없고, 모든 고객에게 같은 threshold를 쓴다.
 
 실행 (프로젝트 루트에서, data/processed와 models/의 모델·best_params.json·anova_results가 있어야 한다):
+  docker-compose up -d mlflow                 # ⑤ Registry 등록에 MLflow 서버가 필요하다
   python -X utf8 -m src.fairness.mitigation
 """
 
@@ -22,24 +29,28 @@ from functools import lru_cache
 from typing import Any
 
 import joblib
+import mlflow
+import numpy as np
 import pandas as pd
 from imblearn.pipeline import Pipeline
 from sklearn.base import BaseEstimator
 from sklearn.metrics import roc_auc_score
 
 from src.config import (
-    DI_RANGE, EO_MAX_DIFF, FAIRNESS_RESULTS_PATH, FEATURE_COLS, MITIGATION_ATTRIBUTE, MODEL_DIR, PROCESSED_DIR,
-    PROTECTED_GROUPS, TARGET,
+    DI_RANGE, EO_MAX_DIFF, FAIRNESS_RESULTS_PATH, FEATURE_COLS, MITIGATION_ATTRIBUTE, MODEL_DIR, PREPROCESSOR_PATH,
+    PROCESSED_DIR, PROTECTED_GROUPS, TARGET,
 )
 from src.fairness.metrics import fairness_report
 from src.models.estimators import build_final_model, load_best_params
-from src.models.metrics import ks_statistic
-from src.models.train import DECISION_THRESHOLD, MODEL_VERSION
-from src.statistics.anova import load_anova_results
+from src.models.metrics import calculate_psi, classification_metrics, ks_statistic
+from src.models.tracking import log_data_settings, log_model, register_final_model, start_experiment, start_run
+from src.models.train import DECISION_THRESHOLD, FEATURE_GROUP, MODEL_VERSION
+from src.statistics.anova import cv_fold_aucs, load_anova_results
 
 
 def run_mitigation(save: bool = True) -> dict[str, Any]:
-    """완화 전/후 모델을 Test에서 비교한다. save가 True면 결과 JSON과 완화 후 모델 파일을 저장한다."""
+    """완화 전/후 모델을 Test에서 비교한다. save가 True면 결과 JSON과 완화 후 모델 파일을 저장하고,
+    완화 후 모델을 MLflow에 기록해 Model Registry의 최종 모델로 등록한다 (MLflow 서버가 켜져 있어야 한다)."""
     from src.data.pipeline import load_processed_splits   # 데이터가 있어야 하는 작업이라 여기서만 불러온다
 
     splits = load_processed_splits()
@@ -49,7 +60,7 @@ def run_mitigation(save: bool = True) -> dict[str, Any]:
     train = splits["train"]
 
     results = {
-        "description": "완화 전(최종 모델) / 후(Reweighting으로 다시 학습한 모델)의 성능과 보호 속성별 공정성 지표 (Test)",
+        "description": "완화 전(가중치 없이 학습한 모델) / 후(Reweighting으로 다시 학습한 모델 = 최종 모델)의 성능과 보호 속성별 공정성 지표 (Test)",
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "data": _data_settings(),
         "split": "test",
@@ -67,7 +78,68 @@ def run_mitigation(save: bool = True) -> dict[str, Any]:
         joblib.dump(after_model, MODEL_DIR / f"{algorithm}_reweighted_{MODEL_VERSION}.joblib")
         FAIRNESS_RESULTS_PATH.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         load_fairness_results.cache_clear()
+        register_mitigated_model(after_model, algorithm, splits, results)
     return results
+
+
+def register_mitigated_model(
+    model: BaseEstimator, algorithm: str, splits: dict[str, pd.DataFrame], results: dict[str, Any],
+) -> str:
+    """완화 후 모델을 MLflow에 final run으로 기록하고 Model Registry에 최종 모델로 등록한다. run_id를 돌려준다.
+    train.py의 final run과 같은 항목(params, CV·Test 지표, PSI, 모델·전처리기 파일)에 완화 설정과 공정성 지표를 더한다.
+    예전 최종 모델 버전의 태그는 register_final_model()이 stage: Archived로 바꾼다."""
+    train, test = splits["train"], splits["test"]
+    X_train, X_test, y_test = train[FEATURE_COLS], test[FEATURE_COLS], test[TARGET]
+    best_params = load_best_params()
+    imbalance_method = best_params[algorithm]["imbalance_method"]
+    weights = reweighting_weights(train[TARGET], train[MITIGATION_ATTRIBUTE])
+    cv_scores = cv_fold_aucs(algorithm, FEATURE_GROUP, splits, best_params, sample_weight=weights)   # ANOVA와 같은 fold AUC
+    proba_train, proba_test = model.predict_proba(X_train)[:, 1], model.predict_proba(X_test)[:, 1]
+    after = results["after"]
+
+    start_experiment(algorithm)
+    with start_run(run_name=after["model"]) as run:
+        mlflow.set_tags({
+            "run_type": "final", "imbalance_method": imbalance_method, "feature_group": FEATURE_GROUP,
+            "mitigation": "reweighting",
+        })
+        log_data_settings()   # 어떤 시뮬레이션 설정(씬파일러 비율, 편향 등)의 데이터로 학습했는지
+        mlflow.log_params(model.get_params())
+        mlflow.log_params({
+            "model_name": algorithm,
+            "model_version": MODEL_VERSION,
+            "imbalance_method": imbalance_method,
+            "feature_group": FEATURE_GROUP,
+            "n_features": X_train.shape[1],
+            "cv_folds": len(cv_scores),
+            "decision_threshold": DECISION_THRESHOLD,
+            "preprocessor": PREPROCESSOR_PATH.name,
+            "mitigation_method": "reweighting",
+            "mitigation_attribute": MITIGATION_ATTRIBUTE,
+            "mitigation_weights": json.dumps(results["mitigation"]["weights"], ensure_ascii=False),
+        })
+        for fold, score in enumerate(cv_scores):
+            mlflow.log_metric("cv_auc", score, step=fold)   # fold별 점수 (UI에서 그래프로 보임)
+        mlflow.log_metrics({
+            "cv_auc_mean": float(np.mean(cv_scores)),
+            "cv_auc_std": float(np.std(cv_scores)),
+            **{f"test_{k}": float(v) for k, v in classification_metrics(y_test, proba_test, DECISION_THRESHOLD).items()},
+            "psi_train_test": float(calculate_psi(proba_train, proba_test)),
+            "test_approval_rate": after["performance"]["approval_rate"],
+            "test_approved_default_rate": after["performance"]["approved_default_rate"],
+            **{
+                f"test_{attribute}_{key}": after[attribute][key]
+                for attribute in PROTECTED_GROUPS
+                for key in ("di_ratio", "equalized_odds_tpr_diff", "equalized_odds_fpr_diff")
+            },
+        })
+        # input_example을 실수형으로 바꾸는 이유는 train.py와 같다 (표시 컬럼이 정수형이라 입력 형식이 정수로 고정되는 문제)
+        log_model(model, input_example=X_train.head(3).astype("float64"))
+        mlflow.log_artifact(str(PREPROCESSOR_PATH), "preprocessor")   # API에 필요한 모델 + 전처리기 한 쌍
+        mlflow.log_artifact(str(FAIRNESS_RESULTS_PATH), "fairness")   # 완화 전/후 비교 결과
+        run_id = run.info.run_id
+    register_final_model(run_id)
+    return run_id
 
 
 def reweighting_weights(y: pd.Series, groups: pd.Series) -> pd.Series:
@@ -77,7 +149,7 @@ def reweighting_weights(y: pd.Series, groups: pd.Series) -> pd.Series:
 
 
 def train_reweighted(train: pd.DataFrame, algorithm: str) -> BaseEstimator:
-    """최종 모델과 같은 설정(best_params.json)으로, Reweighting 가중치를 주고 Train 전체로 다시 학습한다."""
+    """완화 전 모델과 같은 설정(best_params.json)으로, Reweighting 가중치를 주고 Train 전체로 다시 학습한다 (최종 모델)."""
     X, y = train[FEATURE_COLS], train[TARGET]
     best = load_best_params()[algorithm]
     scale_pos_weight = float((y == 0).sum() / (y == 1).sum())
@@ -108,7 +180,8 @@ def evaluate(model: BaseEstimator, part: pd.DataFrame, threshold: float = DECISI
 
 @lru_cache(maxsize=1)
 def load_fairness_results() -> dict[str, Any]:
-    """저장된 공정성 결과를 읽는다 (API /fairness는 "before", /fairness/mitigation은 "before"와 "after"를 쓴다. 데이터 파일 불필요)."""
+    """저장된 공정성 결과를 읽는다 (데이터 파일 불필요).
+    API /fairness는 최종 모델인 "after"를, /fairness/mitigation은 "before"와 "after"를 쓴다."""
     if not FAIRNESS_RESULTS_PATH.exists():
         raise FileNotFoundError(
             f"{FAIRNESS_RESULTS_PATH.name} 파일이 없습니다. 먼저 `python -X utf8 -m src.fairness.mitigation`을 실행하세요."
