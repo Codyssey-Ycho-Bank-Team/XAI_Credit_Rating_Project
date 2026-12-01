@@ -265,7 +265,7 @@ python -X utf8 -m pytest                                 # 테스트
 | 고윤 | [k-yoon03](https://github.com/k-yoon03) | 모델 학습·검증, XAI, 공정성 | 6개 조합 튜닝과 최종 학습, 씬파일러 AUC 향상·부트스트랩 검증, KS·PSI·PR 분석, SHAP 해석과 거절 사유 생성, 공정성 검증과 Bias Mitigation |
 | 김태영 | [TaeyeongKim0318](https://github.com/TaeyeongKim0318) | ANOVA 통계 검증, MLflow 실험 추적 | ANOVA·Tukey HSD와 최종 모델 선정 규칙, MLflow 기록 구조와 Model Registry, 데이터 파이프라인·시뮬레이터 개편 |
 | 장서영 | [seoyoung000](https://github.com/seoyoung000) | MSA 배포, 테스트, Git 관리 | FastAPI 서버, Streamlit 대시보드(Figma 디자인), Docker 구성, API 테스트 |
-| 이서연 | - | MSA 배포, 테스트, Git 관리 | - |
+| 이서연 | [seoyeon0225](https://github.com/seoyeon0225) | MSA 배포, 테스트, Git 관리 | FastAPI 서버, Streamlit 대시보드(Figma 디자인), Docker 구성, API 테스트 |
 
 ## 한계
 
