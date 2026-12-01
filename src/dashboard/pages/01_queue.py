@@ -1,91 +1,68 @@
-"""유초은행 XAI 대안신용평가 · 심사역 01 심사 대기 목록"""
+"""심사역 01 심사 대기 목록. 고객이 낸 신청서(store)를 보여주고, 심사하기 -> 02 심사 실행, 결과 보기 -> 03 심사 결과."""
 
 import streamlit as st
 
-from common import header, html, setup, sidebar
+from common import empty, header, html, setup, sidebar
+from store import STATUS_APPROVED, STATUS_PENDING, STATUS_REJECTED, list_applications
 
 setup("심사 대기 목록")
 sidebar(0)
 header("심사 대기 목록")
 
-# ---------------------------------------------------------------------------
-# 목업 데이터
-# ---------------------------------------------------------------------------
-STATS = [  # (라벨, 값, 칩 텍스트, 칩 톤, 보조 문구)
-    ("오늘 신청", "24건", "오늘", "gray", "전일 대비 +3"),
-    ("심사 대기", "12건", "● 대기", "yellow", "목표 처리 30분 이내"),
-    ("평균 처리 시간", "4.2분", "● 정상", "green", "목표 5분 이내"),
-    ("씬파일러 비중", "38%", "씬파일러", "tint", "대안 데이터 반영 대상"),
-]
+COLS = "140px 100px 130px 120px 90px 200px 90px 140px"   # 피그마 열 너비
+STATUS_TONE = {STATUS_PENDING: "yellow", STATUS_REJECTED: "red", STATUS_APPROVED: "green"}
+KINDS = ["전체", STATUS_PENDING, STATUS_REJECTED, STATUS_APPROVED]
 
-FILTERS = ["전체 24", "대기 12", "거절 7", "승인 5"]
+apps = list_applications()
+counts = {k: (len(apps) if k == "전체" else sum(a["status"] == k for a in apps)) for k in KINDS}
 
-# (신청번호, 고객, 신청 일시, 신청 금액, 씬파일러, 상태 종류, 상태 표시, 담당)
-ROWS = [
-    ("A-2610-0241", "장*명", "10.27 09:41", "1,500만원", "예", "대기", "대기", "-"),
-    ("A-2610-0240", "박*준", "10.27 09:22", "3,000만원", "아니오", "대기", "대기", "-"),
-    ("A-2610-0239", "이*은", "10.27 08:57", "800만원", "예", "거절", "거절 · D등급", "김*수"),
-    ("A-2610-0238", "최*연", "10.26 17:30", "2,000만원", "아니오", "승인", "승인 · B등급", "김*수"),
-    ("A-2610-0237", "정*우", "10.26 16:12", "1,200만원", "예", "승인", "승인 · 판정 변경", "오*나"),
-    ("A-2610-0236", "한*지", "10.26 15:03", "500만원", "예", "거절", "거절 · E등급", "오*나"),
-]
-STATUS_TONE = {"대기": "yellow", "거절": "red", "승인": "green"}
 
-# ---------------------------------------------------------------------------
-# 상단 통계 카드
-# ---------------------------------------------------------------------------
-cards = "".join(
-    f"""
-    <div class="stat-card">
-        <div class="top"><span>{label}</span><span class="pill {tone}">{chip}</span></div>
-        <div class="big">{value}</div>
-        <div class="sub">{sub}</div>
-    </div>
-    """
-    for label, value, chip, tone, sub in STATS
-)
-html(f'<div class="stat-grid">{cards}</div>')
+def status_text(app: dict) -> str:
+    if app["status"] == STATUS_PENDING:
+        return STATUS_PENDING
+    return f'{app["status"]} · {app["predict"]["risk_grade"]}등급'
 
-# ---------------------------------------------------------------------------
-# 신청 목록 (피그마: 열 너비 140/100/130/120/90/200/90/140px, 행 높이 69px)
-# ---------------------------------------------------------------------------
-COLS = "140px 100px 130px 120px 90px 200px 90px 140px"
-FILTER_TONE = ["gray", "yellow", "red", "green"]   # FILTERS 순서와 같게: 전체·대기·거절·승인
+
+def money(v) -> str:
+    return "없음" if v is None else f"${v:,.0f}"
+
+
+def action(app: dict) -> str:
+    if app["status"] == STATUS_PENDING:
+        return f'<a class="act" href="review_run?app={app["id"]}" target="_self">심사하기 <span class="arrow">→</span></a>'
+    return f'<a class="act" href="review_result?app={app["id"]}" target="_self">결과 보기 <span class="arrow">→</span></a>'
+
 
 with st.container(border=True, key="card_list"):
     html('<div class="card-title">신청 목록</div>')
 
     c1, c2 = st.columns([320, 710], vertical_alignment="bottom")
-    query = c1.text_input("검색", placeholder="신청번호 또는 고객명")
+    query = c1.text_input("검색", placeholder="신청번호 또는 고객명").strip()
     with c2, st.container(key="filter_pills"):
-        picked = st.pills("상태 필터", FILTERS, default=FILTERS[0], label_visibility="collapsed")
-    kind = (picked or FILTERS[0]).split()[0]  # 선택 해제 시 전체로 처리
+        picked = st.pills("상태 필터", [f"{k} {counts[k]}" for k in KINDS], default=f"전체 {counts['전체']}",
+                          label_visibility="collapsed")
+    kind = (picked or "전체").split()[0]
 
-    rows = [
-        r for r in ROWS
-        if (kind == "전체" or r[5] == kind) and (not query or query in r[0] or query in r[1])
-    ]
+    rows = [a for a in apps
+            if (kind == "전체" or a["status"] == kind) and (not query or query in a["id"] or query in a["name"])]
 
-    head = "".join(
-        f"<div>{h}</div>"
-        for h in ["신청번호", "고객", "신청 일시", "신청 금액", "씬파일러", "상태 · 등급", "담당", ""]
-    )
+    head = "".join(f"<div>{h}</div>" for h in ["신청번호", "고객", "신청 일시", "부양가족", "월소득", "상태 · 등급", "담당", ""])
     body = "".join(
         f"""
         <div class="tbl-row" style="grid-template-columns:{COLS}">
-            <div class="mono">{no}</div>
-            <div>{cust}</div>
-            <div class="mono">{dt}</div>
-            <div>{amt}</div>
-            <div>{thin}</div>
-            <div><span class="pill {STATUS_TONE[kind_]}">● {label}</span></div>
-            <div>{owner}</div>
-            <div><a class="act" href="run_result" target="_self">심사하기 <span class="arrow">→</span></a></div>
+            <div class="mono">{a["id"]}</div>
+            <div>{a["masked_name"]}</div>
+            <div class="mono">{a["applied_at"]:%m.%d %H:%M}</div>
+            <div>{"없음" if a["dependents"] is None else f'{a["dependents"]}명'}</div>
+            <div>{money(a["monthly_income"])}</div>
+            <div><span class="pill {STATUS_TONE[a["status"]]}">● {status_text(a)}</span></div>
+            <div>{a["reviewer"] or "-"}</div>
+            <div>{action(a)}</div>
         </div>
         """
-        for no, cust, dt, amt, thin, kind_, label, owner in rows
+        for a in rows
     )
-    table = f'<div class="tbl-head" style="grid-template-columns:{COLS}">{head}</div>{body}'
-    html(f'<div>{table}</div>')
+    html(f'<div><div class="tbl-head" style="grid-template-columns:{COLS}">{head}</div>{body}</div>')
     if not rows:
-        st.caption("조건에 맞는 신청이 없습니다.")
+        html(empty("아직 들어온 신청이 없습니다. 고객이 대출 신청을 내면 여기에 표시됩니다."
+                   if not apps else "조건에 맞는 신청이 없습니다."))

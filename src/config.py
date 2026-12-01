@@ -135,6 +135,9 @@ RISK_GRADES = [   # (등급, 신용 점수 하한, 위험 수준). 위에서부�
     ("E", 0, "HIGH"),        # 50% 이상
 ]
 METRICS_RESULTS_PATH = MODEL_DIR / "metrics_results_v1.0.json"     # Test 성능·곡선·혼동행렬 (API /metrics가 읽는다)
+REVIEW_STATS_PATH = MODEL_DIR / "review_stats_v1.0.json"           # 심사 통계 (Test 고객을 신청 고객으로 본 승인율·등급·거절 사유). API /metrics가 읽는다
+SHAP_GLOBAL_PATH = MODEL_DIR / "shap_global_v1.0.json"             # 전체 항목별 영향도 (변수별 평균 |SHAP|·비중·방향). API /metrics가 읽는다
+NEAR_THRESHOLD_BAND = 0.05          # 심사 통계의 "기준 근처 고객": |부도 확률 - DECISION_THRESHOLD| <= 이 값
 PLOT_DIR = PROJECT_ROOT / "docs"                                    # 전역 SHAP 그림 위치 (notebooks/08_shap_global.py가 저장)
 SUMMARY_PLOT_PATH = PLOT_DIR / "shap_summary.png"
 DEPENDENCE_PLOT_PATHS = {   # Dependence Plot: {변수명: 그림}. 08_shap_global.py [결과] 주석의 중요도 순 상위 2개

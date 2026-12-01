@@ -1,7 +1,7 @@
 """공통 스타일 · 사이드바 · 헬퍼 (모든 화면에서 import)
 
 각 화면 파일 맨 위에서:
-    from common import setup, sidebar, header, html, svg_img, CASE
+    from common import setup, sidebar, header, html, svg_img, empty
     setup("화면 제목"); sidebar(활성 메뉴 번호); header("화면 제목")
 
 스타일 값은 피그마 '유초은행 XAI 대안신용평가 대시보드'의 변수(토큰)를 그대로 옮겼다 (아래 TOKENS).
@@ -25,26 +25,20 @@ RISK_STYLE = {  # risk_level -> (한글, 칩 톤, 색)
     "MEDIUM": ("중위험", "yellow", COLOR_MID_RISK),
     "HIGH": ("고위험", "red", COLOR_HIGH_RISK),
 }
-USER = {"name": "김*수", "role": "여신심사역"}
+ROLE_LABEL = {"reviewer": "여신심사역", "customer": "고객", "mlops": "MLOps 엔지니어"}
+# 사이드바 사용자 이름. 로그인이 역할 선택뿐이라 이름이 없어 환경 변수로 정한다 (심사 대기 목록의 '담당'에도 쓴다)
+# 등급 구간 안내 문구용 (등급 판정은 API가 하고, 화면은 구간 설명만 표시)
+GRADE_BANDS = [{"grade": "A", "min_score": 900}, {"grade": "B", "min_score": 800}, {"grade": "C", "min_score": 650},
+               {"grade": "D", "min_score": 500}, {"grade": "E", "min_score": 0}]
+REVIEWER_NAME = os.getenv("REVIEWER_NAME", "담당 심사역")
+MLOPS_NAME = os.getenv("MLOPS_NAME", "MLOps 담당")
 
-# 화면 간 공통으로 쓰는 목업 신청 건 (A-2610-0241)
-CASE = {
-    "app_no": "A-2610-0241",
-    "customer": "장*명",
-    "age": 27,
-    "score": 512,
-    "grade": "D",
-    "verdict": "REJECTED",
-    "default_prob": 31.4,
-}
-
-# (파일 경로, 메뉴 이름) — 경로는 app.py 기준
+# 심사역 메뉴 (피그마 순서, 경로는 app.py 기준). 심사 실행·결과는 대기 목록에서 들어가는 화면이라 메뉴에 없고,
+# 그 화면에 있을 때는 '심사 대기 목록'이 켜진다
 PAGES = [
     ("pages/01_queue.py", "심사 대기 목록"),
-    ("pages/02_run_result.py", "심사 실행·결과"),
-    ("pages/03_xai_detail.py", "XAI 상세"),
-    ("pages/04_decision_notice.py", "판정 변경·통지"),
-    ("pages/05_history.py", "처리 이력"),
+    ("pages/05_review_stats.py", "심사 통계"),
+    ("pages/04_impact.py", "전체 항목별 영향도"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -156,9 +150,14 @@ section[data-testid="stSidebar"] {
                font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .sb-user .nm { font-size: 13px; line-height: 1.5; font-weight: 600; color: var(--color-text-body); }
 .sb-user .rl { font-size: 12px; line-height: 1.45; color: var(--color-text-muted); }
+.sb-user .logout { margin-left: auto; font-size: 12px; color: var(--color-text-muted) !important; text-decoration: underline; }
+.tb-user { text-align: right; font-size: 13px; }
+.tb-user a { color: var(--color-text-muted) !important; text-decoration: none; }
 
 /* 사이드바 메뉴 (st.page_link) — 활성 항목은 key 이름(nav_active)으로 구분 */
-div[class*="st-key-nav_"] a { height: 40px; padding: 10px 12px; border-radius: var(--radius-md); text-decoration: none; display: flex; align-items: center; }
+div[class*="st-key-nav_"] { min-height: 40px; }   /* 피그마: 메뉴 한 줄 40px + 간격 4px */
+div[class*="st-key-nav_"] [data-testid="stPageLink"], div[class*="st-key-nav_"] [data-testid="stPageLink"] > * { height: 40px; }
+div[class*="st-key-nav_"] a { height: 40px; box-sizing: border-box; padding: 10px 12px; border-radius: var(--radius-md); text-decoration: none; display: flex; align-items: center; }
 div[class*="st-key-nav_"] a:hover { background: var(--color-bg-subtle); }
 div[class*="st-key-nav_"] a p { font-size: 14px; line-height: 1.55; color: var(--color-text-secondary); margin: 0; }
 div[class*="st-key-nav_"] a p::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
@@ -175,6 +174,8 @@ div.st-key-nav_active a p::before { background: var(--color-action-primary); }
 .banner .ic { width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; border: 1.4px solid currentColor; box-sizing: border-box;
               font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; font-family: var(--font-mono); }
 .banner.plain { font-size: 12px; line-height: 1.45; padding: 10px 14px; }
+.empty { background: var(--color-bg-subtle); border-radius: var(--radius-md); padding: 24px 16px; text-align: center;
+         font-size: 14px; color: var(--color-text-muted); }
 .info-blue { display: flex; align-items: center; gap: 10px; background: var(--info-bg); color: var(--info-text);
              border: 1px solid #c5d5ec; border-radius: var(--radius-md); padding: 14px 16px; font-size: 14px; font-weight: 600; line-height: 1.5; }
 .info-blue .ic { width: 18px; height: 18px; flex: 0 0 18px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box;
@@ -187,8 +188,10 @@ div.st-key-nav_active a p::before { background: var(--color-action-primary); }
 }
 .card-title { font-size: 17px; line-height: 1.4; font-weight: 700; color: var(--color-text-heading); }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.card-head .card-title { white-space: nowrap; }
+.card-head .card-sub { overflow: hidden; text-overflow: ellipsis; }
 /* 한 html() 안에서 카드 제목 다음 내용은 16px 띄운다 (.stack 안은 gap이 처리) */
-:not(.stack) > .card-title + *, :not(.stack) > .card-head + * { margin-top: 16px; }
+:not(.stack):not(.card-head) > .card-title + *, :not(.stack) > .card-head + * { margin-top: 16px; }   /* 제목 줄 안(card-head)의 설명에는 적용하지 않는다 */
 .reason + .reason { margin-top: 10px; }
 .reasons .reason + .reason { margin-top: 0; }
 /* 카드 오른쪽 설명: 한글이 많아 본문 글꼴. 코드성 값(모델 버전·응답 키)만 class="mono"를 붙인다 */
@@ -206,10 +209,18 @@ div.st-key-nav_active a p::before { background: var(--color-action-primary); }
     background: transparent !important; border-color: transparent !important;
 }
 input, textarea { font-size: 14px !important; color: var(--color-text-body) !important; }
-[data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"] { display: none !important; }   /* 피그마 입력칸에는 +/- 없음 */
+[data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"] { display: none !important; }
+[data-testid="stNumberInputContainer"] button { display: none !important; }   /* 빈 값 지우기(ⓧ) 버튼도 숨김 */   /* 피그마 입력칸에는 +/- 없음 */
 
 /* 슬라이더 (피그마 Slider Field): 값은 굵은 Mono, 최소·최대 눈금은 숨김 */
 [data-testid="stSliderTickBar"], [data-testid="stSliderTickBarMin"], [data-testid="stSliderTickBarMax"] { display: none !important; }
+/* 슬라이더 높이 줄이기 (68px → 56px): 라벨 20px, 손잡이 위 값 자리 24px, 막대 6px, 손잡이 16px 흰 바탕 + 남색 테두리 (피그마) */
+[data-testid="stSlider"] [data-testid="stWidgetLabel"] { min-height: 20px; margin-bottom: 0; }
+[data-testid="stSlider"] [role="group"] > div { padding: 24px 0 4px !important; }
+[data-testid="stSlider"] [role="group"] > div > div:first-child { height: 6px !important; border-radius: 999px; }
+[data-testid="stSlider"] div:has(> [data-testid="stSliderThumbValue"]) {
+    width: 16px !important; height: 16px !important; background: #fff !important; border: 2px solid var(--color-action-primary) !important;
+    box-sizing: border-box; box-shadow: none !important; }
 [data-testid="stSliderThumbValue"] { font-family: var(--font-mono) !important; font-size: 14px !important; font-weight: 600 !important; color: var(--color-text-heading) !important; }
 
 /* 체크박스·라디오 글자 */
@@ -226,6 +237,7 @@ button[kind="primary"], button[kind="primaryFormSubmit"] {
 button[kind="secondary"], button[kind="secondaryFormSubmit"] {
     background: var(--color-bg-surface) !important; border: 1px solid var(--color-action-primary) !important; color: var(--color-text-link) !important;
 }
+.stButton > button:disabled, [data-testid=stDownloadButton] > button:disabled { opacity: .45; cursor: not-allowed; }   /* 데이터 없을 때 비활성 */
 /* 텍스트 링크형 이동 (피그마 Ghost 버튼) */
 [data-testid="stPageLink"] a p { font-size: 14px; font-weight: 600; color: var(--color-text-link); }
 
@@ -269,7 +281,7 @@ div[class*="_pills"] button { min-height: 25px !important; height: 25px; padding
     border: 1.5px solid transparent !important; color: var(--color-text-heading) !important; background: #e3e7ee !important; }
 div[class*="_pills"] button p { font-size: 12px !important; font-weight: 700 !important; }
 div[class*="_pills"] button[aria-checked="true"] { border-color: var(--color-action-primary) !important; }
-div[class*="_pills"] { padding-bottom: 8px; }
+div[class*="_pills"] { padding-bottom: 0; margin-bottom: 20px; }   /* 피그마: 칩 중심이 입력칸 중심보다 13px 위 */
 /* 01 신청 목록: 전체(회색) · 대기(노랑) · 거절(빨강) · 승인(초록) */
 div[class*="st-key-filter_pills"] button:nth-child(2) { background: var(--risk-mid-bg) !important; }
 div[class*="st-key-filter_pills"] button:nth-child(3) { background: var(--risk-high-bg) !important; }
@@ -418,23 +430,28 @@ div.st-key-cnav_active a p { color: var(--color-text-heading); font-weight: 700;
 div.st-key-cnav_user a { justify-content: flex-end; border-bottom: none !important; }
 div.st-key-cnav_user a p { font-size: 13px; color: var(--color-text-muted); font-weight: 400; }
 .cust-title { font-size: 26px; line-height: 1.3; font-weight: 700; color: var(--color-text-heading); }
-.cust-sub { font-size: 14px; line-height: 1.55; color: var(--color-text-secondary); margin-top: 6px; }
+.cust-sub { font-size: 14px; line-height: 1.55; color: var(--color-text-secondary); margin-top: 8px; }
 .steps { display: flex; gap: 8px; flex-wrap: wrap; }
-.step { font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: var(--radius-full); background: #e3e7ee; color: var(--color-text-muted); }
+.step { font-size: 13px; line-height: 20px; font-weight: 600; padding: 8px 12px; border-radius: var(--radius-full); background: #e3e7ee; color: var(--color-text-muted); }
 .step.done { background: var(--info-bg); color: var(--info-text); }
 .step.on { background: var(--color-action-primary); color: #fff; }
+
+div.st-key-cust_body { width: 880px !important; max-width: 880px; margin: 0 auto; position: relative; }
+/* 13 이의 제기: 처리 절차 안내는 본문 오른쪽 바깥 (본문 x+880+24, 카드 윗선과 같은 높이) */
+div[data-testid="stLayoutWrapper"]:has(> div.st-key-cust_side), div.st-key-cust_side:not([data-testid="stLayoutWrapper"] > *) {
+    position: absolute !important; left: calc(100% + 24px); top: 88px; width: 232px !important; }   /* 흐름에서 빼서 gap을 차지하지 않게 */
 
 /* 신청: 동의 카드 */
 div[class*="st-key-consent_box_"] { border: 1px solid var(--color-border-default); border-radius: var(--radius-md); padding: 14px 16px; background: var(--color-bg-surface); }
 div[class*="st-key-consent_box_"]:has(input:checked) { background: var(--color-bg-selected); border: 1px solid var(--color-action-primary); }
-div[class*="st-key-consent_box_"] [data-testid="stHorizontalBlock"] { gap: 12px !important; }
+div[class*="st-key-consent_box_"] [data-testid="stHorizontalBlock"] { gap: 0 !important; }   /* 체크박스 칸 34px = 22 + 간격 12 */
 .consent .h { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--color-text-heading); }
 .consent .h b { font-weight: 700; }
 .consent .d { font-size: 13px; line-height: 1.55; color: var(--color-text-secondary); margin-top: 6px; }
 div[class*="st-key-apply_actions"], div[class*="_actions"] { gap: 12px !important; }
 
 /* 진행 상태 타임라인 */
-.tl-item { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 20px; }
+.tl-item { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 27px; }   /* 피그마 단계 간격 71px */
 .tl-dot { width: 28px; height: 28px; border-radius: 50%; flex: 0 0 28px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
 .tl-dot.done { background: var(--risk-low-bg); color: var(--risk-low-text); }
 .tl-dot.now { background: var(--color-action-primary); }
@@ -443,7 +460,7 @@ div[class*="st-key-apply_actions"], div[class*="_actions"] { gap: 12px !importan
 .tl-row { display: flex; justify-content: space-between; align-items: center; }
 .tl-t { font-size: 14px; font-weight: 700; color: var(--color-text-heading); }
 .tl-s { font-size: 12px; color: var(--color-text-muted); margin-top: 2px; }
-.blist { font-size: 14px; color: var(--color-text-body); line-height: 1.9; }
+.blist { font-size: 14px; color: var(--color-text-body); line-height: 30px; }
 .blist-note { font-size: 12px; color: var(--color-text-muted); margin-top: 4px; }
 
 /* 결과 안내 */
@@ -451,9 +468,9 @@ div[class*="st-key-apply_actions"], div[class*="_actions"] { gap: 12px !importan
         display: flex; justify-content: space-between; align-items: center; }
 .hero .eyebrow { font-size: 13px; color: var(--risk-high-text); font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .hero .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--color-risk-high); }
-.hero .h { font-size: 24px; font-weight: 700; color: var(--color-text-heading); margin: 6px 0; }
+.hero .h { font-size: 24px; line-height: 1.4; font-weight: 700; color: var(--color-text-heading); margin: 10px 0 8px; }
 .hero .d { font-size: 14px; color: var(--color-text-secondary); }
-.hero .score { background: #fff; border-radius: var(--radius-md); padding: 12px 22px; text-align: center; min-width: 96px; }
+.hero .score { background: #fff; border-radius: var(--radius-md); padding: 16px 0; text-align: center; width: 104px; box-sizing: border-box; }
 .hero .score .l { font-size: 12px; color: var(--color-text-muted); }
 .hero .score .v { font-family: var(--font-mono); font-size: 30px; font-weight: 600; color: var(--color-text-heading); }
 .hero .score .u { font-size: 12px; color: var(--color-text-muted); }
@@ -473,8 +490,9 @@ div[class*="st-key-apply_actions"], div[class*="_actions"] { gap: 12px !importan
 .cell.m { color: var(--color-text-muted); }
 .row-line { border-bottom: 1px solid var(--color-border-subtle); margin: 0 0 2px; }
 div[class*="st-key-crow_"] { border-bottom: 1px solid var(--color-border-subtle); padding: 0 12px; min-height: 50px; justify-content: center; }
-div[class*="st-key-card_consents"] [data-testid="stVerticalBlock"] { gap: 0; }
-div[class*="st-key-card_consents"] .tbl-head { margin: 12px 0 4px; }
+div[class*="st-key-crow_"] [data-testid="stHorizontalBlock"] { gap: 0 !important; }
+[data-testid="stMain"] div.st-key-card_consents, div.st-key-card_consents [data-testid="stVerticalBlock"] { gap: 0 !important; }
+div[class*="st-key-card_consents"] .tbl-head { margin: 0; }
 .uselog { font-size: 14px; line-height: 2.1; color: var(--color-text-body); }
 .uselog span { font-family: var(--font-mono); color: var(--color-text-muted); margin-right: 14px; }
 </style>
@@ -532,14 +550,12 @@ div[class*="st-key-attr_seg"] button[aria-checked="true"] p { color: #fff !impor
 PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "http://localhost:8000")
 PUBLIC_MLFLOW_URL = os.getenv("PUBLIC_MLFLOW_URL", "http://localhost:5000")
 
-MLOPS_USER = {"name": "이*호", "role": "MLOps 엔지니어"}
 
 # 경로는 app.py 기준
 MLOPS_PAGES = [
     ("pages/20_mlops_performance.py", "모델 성능"),
-    ("pages/21_mlops_drift.py", "데이터 드리프트"),
-    ("pages/22_mlops_fairness.py", "공정성"),
-    ("pages/23_mlops_stats.py", "통계 검증"),
+    ("pages/21_mlops_fairness.py", "공정성"),
+    ("pages/22_mlops_stats.py", "통계 검증"),
 ]
 
 DOT = '<i class="dot"></i>'
@@ -550,6 +566,14 @@ def html(s: str) -> None:
     '● ' 표시는 피그마 Status Chip처럼 색 점으로 바꾼다 (점 색은 칩 톤이 정한다)."""
     s = s.replace("● ", DOT).replace("ⓘ&nbsp; ", '<span class="ic">i</span>')
     st.markdown("".join(line.strip() for line in s.splitlines()), unsafe_allow_html=True)
+
+
+EMPTY_TEXT = "표시할 데이터가 없습니다."
+
+
+def empty(msg: str = EMPTY_TEXT) -> str:
+    """빈 상태 (목업 데이터를 비운 자리. 연동할 API가 생기면 실제 값으로 교체)."""
+    return f'<div class="empty">{msg}</div>'
 
 
 def svg_img(svg: str) -> str:
@@ -597,14 +621,20 @@ def setup(title: str, sidebar: bool = True, max_width: int = 1176) -> None:
     st.markdown(css, unsafe_allow_html=True)
 
 
+def user_card(avatar: str, name: str, role: str) -> str:
+    """사이드바 아래 사용자 카드 + 로그아웃 (첫 화면으로 돌아가며 세션이 새로 시작된다)."""
+    return (f'<div class="sb-user"><div class="av">{avatar}</div>'
+            f'<div><div class="nm">{name}</div><div class="rl">{role}</div></div>'
+            '<a class="logout" href="/" target="_self">로그아웃</a></div>')
+
+
 def sidebar(active: int) -> None:
-    """심사역용 사이드바. active = PAGES 인덱스(0~4)."""
+    """심사역용 사이드바 (피그마: 서버 상태 카드 없음). active = PAGES 인덱스(0~2)."""
     with st.sidebar:
         html(
-            f"""
+            """
             <div class="sb-eyebrow">유초은행 · 심사역용</div>
             <div class="sb-title">XAI 대안신용평가</div>
-            {server_box()}
             <div class="sb-menu-lbl">메뉴</div>
             """
         )
@@ -612,14 +642,7 @@ def sidebar(active: int) -> None:
             key = "nav_active" if i == active else f"nav_item_{i}"
             with st.container(key=key):
                 st.page_link(path, label=label, width="stretch")
-        html(
-            f"""
-            <div class="sb-user">
-                <div class="av">심</div>
-                <div><div class="nm">{USER["name"]}</div><div class="rl">{USER["role"]}</div></div>
-            </div>
-            """
-        )
+        html(user_card("심", REVIEWER_NAME, ROLE_LABEL["reviewer"]))
 
 
 DISCLAIMER = "본 시스템은 교육 목적으로 개발되었으며, 실제 금융 의사결정에 사용할 수 없습니다."
@@ -643,40 +666,40 @@ def header(title: str) -> None:
 # ---------------------------------------------------------------------------
 CUSTOMER_PAGES = [
     ("pages/10_customer_apply.py", "대출 신청"),
-    ("pages/11_customer_status.py", "진행 상태"),
-    ("pages/12_customer_result.py", "결과 안내"),
-    ("pages/13_customer_appeal.py", "이의 제기"),
-    ("pages/14_customer_info.py", "내 정보 활용"),
+    ("pages/11_customer_result.py", "결과 안내"),
 ]
 
 
-def customer_nav(active: int) -> None:
-    """고객 화면 상단 메뉴 바. active = CUSTOMER_PAGES 인덱스(0~4)."""
+def customer_nav(active: int, customer_name: str | None = None) -> None:
+    """고객 화면 상단 메뉴 바. active = CUSTOMER_PAGES 인덱스(0~1). customer_name은 가린 이름 (예: 장*영)."""
     with st.container(key="topbar"):
-        cols = st.columns([152, 98, 98, 98, 98, 110, 690])   # 피그마: 로고 · 메뉴 5개 · 사용자
+        cols = st.columns([152, 98, 98, 1012])   # 피그마: 로고 · 메뉴 2개 · 사용자
         with cols[0]:
             html('<div class="tb-brand"><span class="logo sm">유</span><span>유초은행 대출</span></div>')
         for i, (path, label) in enumerate(CUSTOMER_PAGES):
             with cols[i + 1]:
                 with st.container(key="cnav_active" if i == active else f"cnav_item_{i}"):
                     st.page_link(path, label=label, width="stretch")
-        with cols[6]:
-            with st.container(key="cnav_user"):
-                st.page_link("app.py", label=f"{CASE['customer']} 님 · 로그아웃", width="stretch")
+        with cols[3]:
+            who = f"{customer_name} 님 · " if customer_name else ""
+            html(f'<div class="tb-user"><a href="/" target="_self">{who}로그아웃</a></div>')
 
 
-CUST_COLS = [216, 880, 216]   # 고객 화면 본문 가운데 880px (피그마). st.columns(CUST_COLS)의 가운데 칸을 쓴다
+def cust_body():
+    """고객 화면 본문: 가운데 880px (피그마 x=280). with cust_body(): 안에 그린다."""
+    return st.container(key="cust_body")
 
 
 def cust_header(title: str, sub: str | None = None) -> None:
-    html(f'<div><div class="cust-title">{title}</div>' + (f'<div class="cust-sub">{sub}</div>' if sub else "") + "</div>")
+    # 피그마: 제목 줄 아래 24px (컨테이너 gap 20 + 4)
+    html(f'<div style="margin-bottom:4px"><div class="cust-title">{title}</div>' + (f'<div class="cust-sub">{sub}</div>' if sub else "") + "</div>")
 
 
 # ---------------------------------------------------------------------------
 # MLops 콘솔: 사이드바 · 통계 카드
 # ---------------------------------------------------------------------------
 def mlops_sidebar(active: int) -> None:
-    """MLops 엔지니어용 사이드바. active = MLOPS_PAGES 인덱스(0~3)."""
+    """MLops 엔지니어용 사이드바. active = MLOPS_PAGES 인덱스(0~2)."""
     with st.sidebar:
         html(
             f"""
@@ -697,25 +720,22 @@ def mlops_sidebar(active: int) -> None:
                 <a href="{PUBLIC_API_URL}/docs" target="_blank">API 문서 · :8000/docs</a>
                 <a href="{PUBLIC_MLFLOW_URL}" target="_blank">MLflow · :5000</a>
             </div>
-            <div class="sb-user">
-                <div class="av">M</div>
-                <div><div class="nm">{MLOPS_USER["name"]}</div><div class="rl">{MLOPS_USER["role"]}</div></div>
-            </div>
             """
+            + user_card("M", MLOPS_NAME, ROLE_LABEL["mlops"])
         )
 
 
 def stat_cards(items, cols: int = 4) -> None:
-    """상단 지표 카드. items = (라벨, 값, 칩 텍스트, 칩 톤, 보조 문구, 키 이름) 목록."""
+    """상단 지표 카드 (피그마 Metric Card). items = (라벨, 값, 칩 텍스트, 칩 톤, 보조 문구) 목록.
+    칩 텍스트가 비면 칩을 그리지 않는다. 보조 문구에 <br>로 두 줄을 쓸 수 있다."""
     cards = "".join(
         f"""
         <div class="stat-card">
-            <div class="top"><span>{label}</span><span class="pill {tone}">{chip}</span></div>
+            <div class="top"><span>{label}</span>{f'<span class="pill {tone}">{chip}</span>' if chip else ''}</div>
             <div class="big">{value}</div>
             <div class="sub">{sub}</div>
-            <div class="key">{key}</div>
         </div>
         """
-        for label, value, chip, tone, sub, key in items
+        for label, value, chip, tone, sub in items
     )
     html(f'<div class="stat-grid c{cols}">{cards}</div>')
