@@ -1,6 +1,7 @@
 """SHAP 계산과 그림 저장.
 
-최종 모델(models/xgboost_v1.0.joblib)은 가중치 방식이라 순수 XGBClassifier다 -> shap.TreeExplainer에 그대로 넣는다.
+최종 모델(src/config.py FINAL_MODEL_PATH, Reweighting 완화 모델)은 가중치 방식(scale_pos_weight + Reweighting 고객별 가중치)이라
+순수 XGBClassifier다 (가중치는 학습 때만 쓰고 모델에 남지 않는다) -> shap.TreeExplainer에 그대로 넣는다.
 TreeExplainer는 트리 구조를 직접 따라가서 SHAP 값을 근사 없이 계산한다.
 
 SHAP 값의 단위는 XGBoost 출력인 log-odds(부도 확률의 로짓)이다.
@@ -22,20 +23,20 @@ import numpy as np
 import pandas as pd
 import shap
 from matplotlib import font_manager
+from xgboost import XGBClassifier
 
-from src.config import FEATURE_COLS, MODEL_DIR, PREPROCESSOR_PATH
+from src.config import FEATURE_COLS, FINAL_MODEL_PATH, PREPROCESSOR_PATH
 from src.data.preprocessor import _add_derived_columns
 from src.explainer.features import format_value, label
 
-MODEL_PATH = MODEL_DIR / "xgboost_v1.0.joblib"   # Registry credit_risk_model@production과 같은 모델
 warnings.filterwarnings("ignore", message="Glyph 8722")   # 위 마이너스 기호 경고 (_save에서 바꿔 그리므로 무시)
 KOREAN_FONTS = ["Malgun Gothic", "AppleGothic", "NanumGothic"]   # Windows / macOS / Linux 순으로 찾는다
 
 
 @lru_cache(maxsize=1)
-def load_model():
-    """최종 모델을 불러온다 (한 번만 읽고 재사용)."""
-    return joblib.load(MODEL_PATH)
+def load_model() -> XGBClassifier:
+    """최종 모델(Registry credit_risk_model@production과 같은 모델)을 불러온다 (한 번만 읽고 재사용)."""
+    return joblib.load(FINAL_MODEL_PATH)
 
 
 @lru_cache(maxsize=1)

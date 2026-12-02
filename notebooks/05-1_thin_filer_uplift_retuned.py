@@ -53,7 +53,8 @@ print(f'\n씬파일러 AUC uplift (통합-전통, 재튜닝): {uplift:+.4f} -> �
 print(f'일반 AUC uplift (통합-전통, 재튜닝): {normal_uplift:+.4f}')
 
 '''
-[배경]
+[배경] (완화 전 기준: 가중치 없이 학습해 확인함. 05는 2026-11-30부터 최종 모델과 같이 Reweighting 가중치로 학습하므로,
+       아래 표의 05 수치는 05를 가중치 없이 돌렸던 2026-11-16 결과다)
 05에서는 세 피처조합에 combined 기준 튜닝값을 똑같이 썼음.
 "traditional/alternative는 자기 조합에 맞는 값이 아니라 저평가된 것 아닌가?"를 확인하려고
 조합마다 하이퍼파라미터를 따로 탐색함 (RandomizedSearchCV, n_iter=30, 조합당 개별 실행).

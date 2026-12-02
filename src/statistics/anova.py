@@ -6,9 +6,12 @@
 결과: F-통계량, p-value, η²(효과 크기)와 해석. p < 0.05면 Tukey HSD 사후 검정 (쌍마다 평균 차이, 보정된 p-value, 95% 신뢰구간)
 
 흐름: ① 검증 2 -> ② select_algorithm()으로 최종 알고리즘 선정 -> ③ 최종 알고리즘으로 검증 1 -> ④ models/anova_results_v1.0.json 저장
-  - fold AUC는 train.py ①과 같은 방법(같은 모델 생성 함수, 같은 fold)으로 계산해서 MLflow 기록(cv_auc)과 같다.
+  - 학습 방식은 최종 모델(Reweighting 완화 모델, src/fairness/mitigation.py)과 같다: 모든 모델을 연령대 × 정답 가중치로 학습하고,
+    fold AUC는 가중치 없이 계산한다. 씬파일러 AUC 비교(notebooks/05)도 같은 방식이다.
+  - fold AUC는 train.py ①과 같은 모델 생성 함수, 같은 fold로 계산한다. XGBoost 통합의 fold AUC는 최종 모델 run(xgboost_reweighted_v1.0)의
+    MLflow 기록(cv_auc)과 같고, run_anova(reweighting=False)로 가중치 없이 계산하면 train.py final run의 cv_auc와 같다.
   - 검증 1의 하이퍼파라미터는 세 그룹 모두 통합 기준 튜닝값을 쓴다. notebooks/05와 같은 방식이고,
-    05-1에서 그룹별로 다시 튜닝해도 AUC 차이가 0.001 수준이었다.
+    05-1에서 그룹별로 다시 튜닝해도 AUC 차이가 0.001 수준이었다 (가중치 없이 학습해 확인).
 
 실행 (프로젝트 루트에서, data/processed와 models/best_params.json이 있어야 한다):
   python -X utf8 -m src.statistics.anova
@@ -27,7 +30,7 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 
 from src.config import (
     ANOVA_ALPHA, ANOVA_RESULTS_PATH, CV_FOLDS, DEFAULT_FINAL_MODEL, ETA_SQUARED_LEVELS, FEATURE_GROUPS,
-    PROCESSED_DIR, RANDOM_STATE, TARGET,
+    MITIGATION_ATTRIBUTE, PROCESSED_DIR, RANDOM_STATE, TARGET,
 )
 from src.models.estimators import build_final_model, load_best_params
 
@@ -37,21 +40,26 @@ TEST_NAMES = {
 }
 
 
-def run_anova(save: bool = True) -> dict[str, Any]:
-    """검증 2 -> 최종 알고리즘 선정 -> 검증 1 순서로 실행한다. save가 True면 결과를 JSON으로 저장한다."""
+def run_anova(save: bool = True, reweighting: bool = True) -> dict[str, Any]:
+    """검증 2 -> 최종 알고리즘 선정 -> 검증 1 순서로 실행한다. save가 True면 결과를 JSON으로 저장한다.
+    reweighting이 True면 최종 모델과 같이 모든 모델을 Reweighting 가중치(MITIGATION_ATTRIBUTE × 정답)로 학습하고,
+    False면 가중치 없이 학습한다 (완화 전 방식)."""
     from src.data.pipeline import load_processed_splits   # 데이터가 있어야 하는 작업이라 여기서만 불러온다
+    from src.fairness.mitigation import reweighting_weights   # mitigation.py가 이 파일을 불러오므로, 서로 맞물리지 않게 여기서만 불러온다
 
     splits = load_processed_splits()
     best_params = load_best_params()
+    train = splits["train"]
+    weights = reweighting_weights(train[TARGET], train[MITIGATION_ATTRIBUTE]) if reweighting else None
 
     # 검증 2: 알고리즘별 (통합 22개)
-    algorithm_scores = {name: cv_fold_aucs(name, "combined", splits, best_params) for name in best_params}
+    algorithm_scores = {name: cv_fold_aucs(name, "combined", splits, best_params, weights) for name in best_params}
     test_2 = {"test_name": TEST_NAMES["test_2"], "feature_group": "combined", **one_way_anova(algorithm_scores)}
     selected = select_algorithm(test_2)
 
     # 검증 1: 피처 그룹별 (최종 알고리즘. 통합은 검증 2에서 계산한 값을 다시 쓴다)
     group_scores = {
-        group: algorithm_scores[selected] if group == "combined" else cv_fold_aucs(selected, group, splits, best_params)
+        group: algorithm_scores[selected] if group == "combined" else cv_fold_aucs(selected, group, splits, best_params, weights)
         for group in FEATURE_GROUPS
     }
     test_1 = {"test_name": TEST_NAMES["test_1"], "algorithm": selected, **one_way_anova(group_scores)}
@@ -60,6 +68,7 @@ def run_anova(save: bool = True) -> dict[str, Any]:
         "description": f"{CV_FOLDS}-Fold Stratified CV(Train, random_state={RANDOM_STATE})의 fold별 AUC로 계산한 One-way ANOVA",
         "created_at": datetime.now().isoformat(timespec="seconds"),
         "data": _data_settings(),
+        "sample_weight": {"method": "reweighting", "attribute": MITIGATION_ATTRIBUTE} if reweighting else None,   # 학습 가중치
         "alpha": ANOVA_ALPHA,
         "selected_algorithm": selected,
         "test_1": test_1,
@@ -73,17 +82,20 @@ def run_anova(save: bool = True) -> dict[str, Any]:
 
 def cv_fold_aucs(
     name: str, feature_group: str, splits: dict[str, pd.DataFrame], best_params: dict[str, dict[str, Any]],
+    sample_weight: pd.Series | None = None,
 ) -> list[float]:
     """알고리즘 하나를 피처 그룹 하나로 5-Fold Stratified CV를 돌려 fold별 AUC를 돌려준다 (Train만 쓴다).
-    train.py ①과 같은 모델 생성 함수(build_final_model)와 같은 fold(CV_FOLDS, RANDOM_STATE)를 쓴다."""
-    print(f"{CV_FOLDS}-Fold CV: {name} / {feature_group}")
+    train.py ①과 같은 모델 생성 함수(build_final_model)와 같은 fold(CV_FOLDS, RANDOM_STATE)를 쓴다.
+    sample_weight(Train 고객별 학습 가중치)를 주면 fold마다 학습 고객의 가중치만 골라 fit에 넣는다. AUC는 가중치 없이 계산한다."""
+    print(f"{CV_FOLDS}-Fold CV: {name} / {feature_group}" + ("" if sample_weight is None else " (Reweighting 가중치)"))
     train = splits["train"]
     X, y = train[FEATURE_GROUPS[feature_group]], train[TARGET]
     scale_pos_weight = float((y == 0).sum() / (y == 1).sum())
     best = best_params[name]
     model = build_final_model(name, best["imbalance_method"], best["params"], scale_pos_weight)
     cv = StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=RANDOM_STATE)
-    return cross_val_score(model, X, y, cv=cv, scoring="roc_auc", n_jobs=-1).tolist()
+    fit_params = None if sample_weight is None else {"sample_weight": sample_weight.to_numpy()}   # fold별로 잘라서 fit에 넘긴다
+    return cross_val_score(model, X, y, cv=cv, scoring="roc_auc", n_jobs=-1, params=fit_params).tolist()
 
 
 def one_way_anova(fold_scores: dict[str, list[float]], alpha: float = ANOVA_ALPHA) -> dict[str, Any]:
