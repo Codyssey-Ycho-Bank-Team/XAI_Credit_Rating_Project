@@ -9,19 +9,22 @@ import json
 import threading
 from datetime import datetime, timezone
 from functools import lru_cache
+from pathlib import Path
 
 import pandas as pd
 
 from src.config import (
-    ANOVA_ALPHA, AUC_DROP_MAX, CREDIT_SCORE_MAX, DECISION_THRESHOLD, DEPENDENCE_PLOT_PATHS, DI_RANGE, EO_MAX_DIFF,
-    FEATURE_COLS, LATE_COLS, METRICS_RESULTS_PATH, PERFORMANCE_TARGETS, REVIEW_STATS_PATH, RISK_GRADES, SHAP_GLOBAL_PATH,
+    ANOVA_ALPHA, AUC_DROP_MAX, DECISION_THRESHOLD, DEPENDENCE_PLOT_PATHS, DI_RANGE, EO_MAX_DIFF, FEATURE_COLS,
+    FINAL_MODEL_NAME, LATE_COLS, METRICS_RESULTS_PATH, PERFORMANCE_TARGETS, REVIEW_STATS_PATH, SHAP_GLOBAL_PATH,
     SUMMARY_PLOT_PATH,
 )
-from src.explainer.features import format_value, label
+from src.explainer.features import format_value
 from src.explainer.reasons import INPUT_COLS, explain
 from src.explainer.shap_explainer import compute_shap, load_model, load_preprocessor, save_waterfall, to_display_values
 from src.fairness.mitigation import load_fairness_results
+from src.models.scoring import credit_score, risk_grade
 from src.statistics.anova import load_anova_results
+from src.storage import applications
 
 # API 파라미터 이름 -> 공정성 결과 파일의 속성 이름
 ATTRIBUTES = {"gender": "gender", "age_band": "age_group"}
@@ -37,24 +40,12 @@ def now() -> str:
 
 
 # ---------------------------------------------------------------------------
-# /predict, /explain
+# /predict, /explain/local
 # ---------------------------------------------------------------------------
 def default_probability(raw: dict) -> float:
     frame = pd.DataFrame([{col: raw[col] for col in INPUT_COLS}], dtype=float)
     X = load_preprocessor().transform(frame)[FEATURE_COLS]
     return float(load_model().predict_proba(X)[0, 1])
-
-
-def credit_score(probability: float) -> int:
-    return int(round((1 - probability) * CREDIT_SCORE_MAX))
-
-
-def risk_grade(score: int) -> tuple[str, str]:
-    """신용 점수 -> (등급, 위험 수준). 구간은 config.RISK_GRADES."""
-    for grade, lower, level in RISK_GRADES:
-        if score >= lower:
-            return grade, level
-    return RISK_GRADES[-1][0], RISK_GRADES[-1][2]
 
 
 def is_thin_filer(raw: dict) -> bool:
@@ -63,6 +54,7 @@ def is_thin_filer(raw: dict) -> bool:
 
 
 def predict(raw: dict) -> dict:
+    """신용 점수·등급 규칙은 src/models/scoring.py (점수는 내림, 심사 통계와 같은 규칙)."""
     probability = default_probability(raw)
     score = credit_score(probability)
     grade, level = risk_grade(score)
@@ -77,17 +69,13 @@ def predict(raw: dict) -> dict:
     }
 
 
-def explain_with_plots(raw: dict) -> dict:
+def explain_local(raw: dict) -> dict:
+    """고객 1명의 거절 사유 Top 5, SHAP 값, 개별 Waterfall Plot. 전역 그림은 /explain/global이 따로 준다."""
     result = explain(raw, threshold=DECISION_THRESHOLD)
     for reason in result["rejection_reasons"]:   # 화면 표시용 문자열 (예: 0.71 -> "71%")
         reason["current_value_text"] = format_value(reason["feature"], reason["current_value"])
         reason["reference_value_text"] = format_value(reason["feature"], reason["reference_value"])
-    return {
-        **result,
-        "waterfall_plot": waterfall_png(raw),
-        "summary_plot": global_plots()["summary"],
-        "dependence_plots": global_plots()["dependence"],
-    }
+    return {**result, "waterfall_plot": waterfall_png(raw)}
 
 
 def waterfall_png(raw: dict) -> str:
@@ -102,14 +90,67 @@ def waterfall_png(raw: dict) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+# ---------------------------------------------------------------------------
+# /explain/global
+# ---------------------------------------------------------------------------
 @lru_cache(maxsize=1)
 def global_plots() -> dict:
-    """전역 그림은 학습 때 만든 파일(docs/)을 한 번 읽어 재사용한다 (요청마다 그리면 2초 기준을 못 지킴)."""
-    def read(path):
+    """전역 그림은 학습 때 만든 파일(docs/)을 한 번 읽어 재사용한다 (요청마다 그리면 2초 기준을 못 지킴).
+    dependence는 중요도 1위, 2위 순서의 그림 목록이다."""
+    def read(path: Path) -> str | None:
         return base64.b64encode(path.read_bytes()).decode("ascii") if path.exists() else None
 
-    dependence = {feature: read(path) for feature, path in DEPENDENCE_PLOT_PATHS.items()}
-    return {"summary": read(SUMMARY_PLOT_PATH), "dependence": {k: v for k, v in dependence.items() if v}}
+    return {"summary": read(SUMMARY_PLOT_PATH), "dependence": [read(path) for path in DEPENDENCE_PLOT_PATHS]}
+
+
+def explain_global() -> dict:
+    """전체 항목별 영향도: 변수 22개의 평균 |SHAP|·비중·방향, 전통/대안 비중, Summary·Dependence Plot.
+    Dependence Plot의 변수 이름은 결과 파일(dependence의 rank 순서)에서 읽어, 모델이 바뀌어도 그림과 이름이 맞는다."""
+    data = _load_json(SHAP_GLOBAL_PATH, "python -X utf8 -m src.models.export_dashboard")
+    plots = global_plots()
+    images = plots["dependence"]
+    dependence = [
+        {**d, "image": images[d["rank"] - 1] if d["rank"] <= len(images) else None}
+        for d in data["dependence"]
+    ]
+    return {
+        "model": data["model"],
+        "sample_size": data["sample_size"],
+        "importance": data["importance"],
+        "group_share": data["group_share"],
+        "dependence": dependence,
+        "summary_plot": plots["summary"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# /review-stats
+# ---------------------------------------------------------------------------
+def review_stats() -> dict:
+    """심사 통계: Test 고객을 신청 고객으로 보고 최종 모델로 심사한 결과 (src/models/export_dashboard.py가 저장)."""
+    return _load_json(REVIEW_STATS_PATH, "python -X utf8 -m src.models.export_dashboard")
+
+
+@lru_cache(maxsize=4)
+def _load_json(path: Path, command: str) -> dict:
+    if not path.exists():
+        raise FileNotFoundError(f"{path.name} 파일이 없습니다. `{command}`를 실행하세요.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# /applications (신청 건 저장: src/storage/applications.py, SQLite)
+# ---------------------------------------------------------------------------
+def review_application(app_id: str, customer: dict, reviewer: str) -> dict:
+    """심사 실행: 심사역이 넣은 값 15개로 /predict·/explain/local과 같은 계산을 하고, 결과를 신청 건에 저장한다.
+    없는 신청이면 ApplicationNotFound, 이미 심사한 신청이면 AlreadyReviewed."""
+    app = applications.get_application(app_id)
+    if app is None:
+        raise applications.ApplicationNotFound(app_id)
+    if app["status"] != applications.STATUS_PENDING:
+        raise applications.AlreadyReviewed(app_id)
+    result = {**predict(customer), "model_version": FINAL_MODEL_NAME, "timestamp": now()}
+    return applications.save_review(app_id, customer, result, explain_local(customer), reviewer)
 
 
 # ---------------------------------------------------------------------------
@@ -128,8 +169,9 @@ def _approval_rates(block: dict) -> dict[str, float]:
 
 
 def fairness(attribute: str) -> dict:
+    """최종 모델(Reweighting 완화 모델, 결과 파일의 "after") 기준 공정성 지표."""
     results = load_fairness_results()
-    block = results["before"][ATTRIBUTES[attribute]]
+    block = results["after"][ATTRIBUTES[attribute]]
     checks = fairness_checks(block["di_ratio"], block["equalized_odds_tpr_diff"], block["equalized_odds_fpr_diff"])
     return {
         "attribute": attribute,
@@ -141,7 +183,7 @@ def fairness(attribute: str) -> dict:
         "checks": checks,
         "criteria": {"di_min": DI_RANGE[0], "di_max": DI_RANGE[1], "eo_max_diff": EO_MAX_DIFF},
         "protected_groups": block["protected"],
-        "model": results["before"]["model"],
+        "model": results["after"]["model"],
         "threshold": results["threshold"],                  # 공정성 계산에 쓴 승인 기준 (부도 확률이 이 값 미만이면 승인)
         "n_test": results["data"]["rows"]["test"],          # 공정성을 계산한 Test 건수
     }
@@ -201,32 +243,6 @@ def metrics() -> dict:
             "thin_filer_auc_uplift": m["thin_filer_auc_uplift"] >= t["thin_filer_auc_uplift"],
         },
         "model": m["model"],
-        "review_stats": _load_optional(REVIEW_STATS_PATH),
-        "shap_global": shap_global(),
-    }
-
-
-@lru_cache(maxsize=4)
-def _load_optional(path) -> dict | None:
-    """선택 결과 파일 (python -X utf8 -m src.models.export_dashboard로 만든다). 없으면 None -> 화면은 빈 상태."""
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-
-
-def shap_global() -> dict:
-    """전체 항목별 영향도: 변수별 평균 |SHAP|(결과 파일이 있을 때)와 전역 그림(docs/, 학습 때 만든 그림)."""
-    data = _load_optional(SHAP_GLOBAL_PATH) or {}
-    plots = global_plots()
-    dependence = data.get("dependence") or [   # 결과 파일이 없으면 그림 파일 순서대로 (색 변수는 모름)
-        {"rank": rank, "feature": f, "feature_name_kr": label(f), "color_feature": None, "color_feature_kr": None}
-        for rank, f in enumerate(plots["dependence"], start=1)
-    ]
-    return {
-        "importance": data.get("importance", []),
-        "group_share": data.get("group_share"),
-        "sample_size": data.get("sample_size"),
-        "dependence": dependence,
-        "summary_plot": plots["summary"],
-        "dependence_plots": plots["dependence"],
     }
 
 
@@ -257,10 +273,10 @@ def _anova_test(test: dict) -> dict:
 
 def anova_interpretation(test: dict, tukey: list[dict]) -> str:
     """ANOVA 결과 해석 문장 (과제 해석 가이드 형식)."""
-    def kr(name):
+    def kr(name: str) -> str:
         return GROUP_LABELS_KR.get(name, name)
 
-    def p_adj(value):
+    def p_adj(value: float) -> str:
         return "p_adj<0.001" if value < 0.001 else f"p_adj={value:.3f}"
 
     means = test["group_means"]
@@ -297,7 +313,10 @@ def warm_up() -> None:
     sample = {col: 0.0 for col in INPUT_COLS} | {"age": 40.0, "MonthlyIncome": 5000.0, "telecom_payment_rate": 0.9,
                                                   "utility_payment_rate": 0.9, "spending_consistency": 60.0}
     predict(sample)
-    explain_with_plots(sample)
+    explain_local(sample)
     load_fairness_results()
     load_anova_results()
     _load_metrics()
+    global_plots()
+    explain_global()
+    review_stats()

@@ -1,0 +1,204 @@
+{
+  "description": "변수별 평균 |SHAP| (대시보드 전체 항목별 영향도용)",
+  "created_at": "2026-12-03T02:54:47",
+  "model": "xgboost_reweighted_v1.0",
+  "sample_size": 1000,
+  "importance": [
+    {
+      "feature": "app_login_frequency",
+      "feature_name_kr": "금융앱 월 접속 횟수",
+      "group": "alternative",
+      "mean_abs_shap": 0.42234398476529167,
+      "share": 0.18806654186710006,
+      "direction": "down"
+    },
+    {
+      "feature": "telecom_payment_rate",
+      "feature_name_kr": "통신비 정상납부율",
+      "group": "alternative",
+      "mean_abs_shap": 0.2626367673712084,
+      "share": 0.11695014108962948,
+      "direction": "down"
+    },
+    {
+      "feature": "utility_payment_rate",
+      "feature_name_kr": "공과금 정상납부율",
+      "group": "alternative",
+      "mean_abs_shap": 0.25045221864726047,
+      "share": 0.11152445485901458,
+      "direction": "down"
+    },
+    {
+      "feature": "regular_payment_count",
+      "feature_name_kr": "정기 결제 건수",
+      "group": "alternative",
+      "mean_abs_shap": 0.18531053618079749,
+      "share": 0.08251736254851179,
+      "direction": "down"
+    },
+    {
+      "feature": "age",
+      "feature_name_kr": "나이",
+      "group": "traditional",
+      "mean_abs_shap": 0.17781332876952366,
+      "share": 0.07917891350612227,
+      "direction": "up"
+    },
+    {
+      "feature": "RevolvingUtilizationOfUnsecuredLines",
+      "feature_name_kr": "신용한도 사용률",
+      "group": "traditional",
+      "mean_abs_shap": 0.14410209623840636,
+      "share": 0.06416755983968328,
+      "direction": "up"
+    },
+    {
+      "feature": "NumberOfTime30-59DaysPastDueNotWorse",
+      "feature_name_kr": "30~59일 연체 횟수",
+      "group": "traditional",
+      "mean_abs_shap": 0.12726083355769516,
+      "share": 0.05666827454786848,
+      "direction": "up"
+    },
+    {
+      "feature": "NumberOfTimes90DaysLate",
+      "feature_name_kr": "90일 이상 연체 횟수",
+      "group": "traditional",
+      "mean_abs_shap": 0.10725309339538217,
+      "share": 0.047758981084170204,
+      "direction": "up"
+    },
+    {
+      "feature": "NumberOfOpenCreditLinesAndLoans",
+      "feature_name_kr": "보유 대출·신용한도 수",
+      "group": "traditional",
+      "mean_abs_shap": 0.10150893375673331,
+      "share": 0.04520115078910017,
+      "direction": "up"
+    },
+    {
+      "feature": "NumberRealEstateLoansOrLines",
+      "feature_name_kr": "부동산 담보대출 수",
+      "group": "traditional",
+      "mean_abs_shap": 0.08485322791174986,
+      "share": 0.03778449253513584,
+      "direction": "up"
+    },
+    {
+      "feature": "spending_consistency",
+      "feature_name_kr": "소비 일관성 점수",
+      "group": "alternative",
+      "mean_abs_shap": 0.07845843215264904,
+      "share": 0.0349369389585676,
+      "direction": "down"
+    },
+    {
+      "feature": "monthly_debt_payment",
+      "feature_name_kr": "월 부채 상환액",
+      "group": "traditional",
+      "mean_abs_shap": 0.07088189749050071,
+      "share": 0.03156316609889658,
+      "direction": "up"
+    },
+    {
+      "feature": "is_thin_filer",
+      "feature_name_kr": "금융이력 부족(씬파일러)",
+      "group": "traditional",
+      "mean_abs_shap": 0.06225241299951449,
+      "share": 0.02772052274452881,
+      "direction": "up"
+    },
+    {
+      "feature": "NumberOfTime60-89DaysPastDueNotWorse",
+      "feature_name_kr": "60~89일 연체 횟수",
+      "group": "traditional",
+      "mean_abs_shap": 0.06113891878537834,
+      "share": 0.027224692298741863,
+      "direction": "up"
+    },
+    {
+      "feature": "DebtRatio",
+      "feature_name_kr": "소득 대비 부채 비율",
+      "group": "traditional",
+      "mean_abs_shap": 0.05696759165124968,
+      "share": 0.025367232272294607,
+      "direction": "up"
+    },
+    {
+      "feature": "MonthlyIncome",
+      "feature_name_kr": "월소득",
+      "group": "traditional",
+      "mean_abs_shap": 0.031173578416346572,
+      "share": 0.013881355723920727,
+      "direction": "up"
+    },
+    {
+      "feature": "NumberOfDependents",
+      "feature_name_kr": "부양가족 수",
+      "group": "traditional",
+      "mean_abs_shap": 0.008957014851825078,
+      "share": 0.003988490115636736,
+      "direction": "up"
+    },
+    {
+      "feature": "is_income_missing",
+      "feature_name_kr": "소득 정보 없음",
+      "group": "traditional",
+      "mean_abs_shap": 0.007758556231870898,
+      "share": 0.0034548256706444505,
+      "direction": "down"
+    },
+    {
+      "feature": "is_dependents_missing",
+      "feature_name_kr": "부양가족 정보 없음",
+      "group": "traditional",
+      "mean_abs_shap": 0.0016435124059789813,
+      "share": 0.0007318434874357551,
+      "direction": "up"
+    },
+    {
+      "feature": "is_income_invalid",
+      "feature_name_kr": "소득 확인 불가",
+      "group": "traditional",
+      "mean_abs_shap": 0.0013887933375854118,
+      "share": 0.0006184190370626554,
+      "direction": "up"
+    },
+    {
+      "feature": "is_revolving_outlier",
+      "feature_name_kr": "신용한도 사용률 이상치",
+      "group": "traditional",
+      "mean_abs_shap": 0.0008078737351243035,
+      "share": 0.000359739987097293,
+      "direction": "up"
+    },
+    {
+      "feature": "is_late_unknown",
+      "feature_name_kr": "연체 기록 확인 불가",
+      "group": "traditional",
+      "mean_abs_shap": 0.0007520922945986968,
+      "share": 0.0003349009388370316,
+      "direction": null
+    }
+  ],
+  "group_share": {
+    "alternative": 0.5339954393228235,
+    "traditional": 0.46600456067717677
+  },
+  "dependence": [
+    {
+      "rank": 1,
+      "feature": "app_login_frequency",
+      "feature_name_kr": "금융앱 월 접속 횟수",
+      "color_feature": "age",
+      "color_feature_kr": "나이"
+    },
+    {
+      "rank": 2,
+      "feature": "telecom_payment_rate",
+      "feature_name_kr": "통신비 정상납부율",
+      "color_feature": "app_login_frequency",
+      "color_feature_kr": "금융앱 월 접속 횟수"
+    }
+  ]
+}

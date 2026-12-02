@@ -1,7 +1,8 @@
-"""심사역 01 심사 대기 목록. 고객이 낸 신청서(store)를 보여주고, 심사하기 -> 02 심사 실행, 결과 보기 -> 03 심사 결과."""
+"""심사역 01 심사 대기 목록. 고객이 낸 신청서(GET /applications)를 보여주고, 심사하기 -> 02 심사 실행, 결과 보기 -> 03 심사 결과."""
 
 import streamlit as st
 
+from api_client import show_error
 from common import empty, header, html, setup, sidebar
 from store import STATUS_APPROVED, STATUS_PENDING, STATUS_REJECTED, list_applications
 
@@ -14,7 +15,10 @@ STATUS_TONE = {STATUS_PENDING: "yellow", STATUS_REJECTED: "red", STATUS_APPROVED
 KINDS = ["전체", STATUS_PENDING, STATUS_REJECTED, STATUS_APPROVED]
 
 apps = list_applications()
-counts = {k: (len(apps) if k == "전체" else sum(a["status"] == k for a in apps)) for k in KINDS}
+if apps is None:
+    show_error("retry_queue")
+    st.stop()
+counts ={k: (len(apps) if k == "전체" else sum(a["status"] == k for a in apps)) for k in KINDS}
 
 
 def status_text(app: dict) -> str:

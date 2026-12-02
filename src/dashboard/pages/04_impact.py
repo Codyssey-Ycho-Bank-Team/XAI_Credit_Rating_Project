@@ -1,7 +1,8 @@
 """심사역 04 전체 항목별 영향도 (과제 탭 'XAI 분석'의 전역 해석: SHAP Summary Plot, Dependence Plot).
 
-GET /metrics의 shap_global을 표시한다. 변수별 평균 |SHAP| 표는 models/shap_global_v1.0.json이 있어야 나오고
+GET /explain/global을 표시한다. 변수별 평균 |SHAP| 표는 models/shap_global_v1.0.json에서 나오고
 (python -X utf8 -m src.models.export_dashboard), 그림은 학습 때 만든 docs/ 그림을 API가 보내 준다.
+Dependence Plot의 순위·변수 이름·색 변수도 API가 결과 파일에서 읽어 그림과 짝지어 보내 준다.
 """
 
 import streamlit as st
@@ -34,15 +35,10 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-m = get("/metrics")
-if m is None:
+g = get("/explain/global")
+if g is None:   # 서버 연결 실패, 또는 결과 파일이 없어 API가 503을 돌려줌
     show_error("retry_impact")
     st.stop()
-if "shap_global" not in m:   # 키를 추가하기 전 API (예: 다시 빌드하지 않은 Docker 이미지)
-    with st.container(border=True, key="card_old_api"):
-        html('<div class="card-title">전체 항목별 영향도</div>' + empty("API가 이전 버전이라 이 화면의 데이터(/metrics의 shap_global)가 없습니다. API를 다시 만들어 켜세요: <code>docker-compose up -d --build api</code>"))
-    st.stop()
-g = m["shap_global"]
 
 left, right = st.columns([560, 516])
 
@@ -92,15 +88,13 @@ with right:
     with st.container(border=True, key="card_dependence"):
         html('<div class="card-head"><div class="card-title">Dependence Plot · 1·2위</div>'
              '<div class="card-sub">가로 = 원래 값, 색 = 함께 작용한 변수</div></div>')
-        plots = g.get("dependence_plots") or {}
+        plots = [d for d in g.get("dependence", []) if d.get("image")]   # 1위, 2위 순서
         if not plots:
             html(empty("Dependence Plot 그림이 없습니다 (notebooks/08_shap_global.py 실행 필요)."))
         else:
-            info = {d["feature"]: d for d in g.get("dependence", [])}
             cols = st.columns(len(plots))
-            for col, (rank, (feature, image)) in zip(cols, enumerate(plots.items(), start=1)):
-                d = info.get(feature, {})
+            for col, d in zip(cols, plots):
                 color = f' · 색 = {d["color_feature_kr"]}' if d.get("color_feature_kr") else ""
                 with col:
-                    st.image(b64_to_image(image), width="stretch")
-                    html(f'<div class="dep-cap">{rank}위 {d.get("feature_name_kr", feature)}{color}</div>')
+                    st.image(b64_to_image(d["image"]), width="stretch")
+                    html(f'<div class="dep-cap">{d["rank"]}위 {d["feature_name_kr"]}{color}</div>')

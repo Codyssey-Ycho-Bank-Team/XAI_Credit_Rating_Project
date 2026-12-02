@@ -53,7 +53,10 @@ with cust_body():
         else:
             app = create_application(name, int(age), None if no_dependents else int(dependents),
                                      None if no_income else float(income))
-            ss["my_app"] = app["id"]
-            st.switch_page("pages/11_customer_result.py")
+            if app is None:
+                st.error("FastAPI 서버와의 통신에 실패했습니다. 잠시 후 다시 제출해 주세요.")
+            else:
+                ss["my_app"] = app["id"]
+                st.switch_page("pages/11_customer_result.py")
 
     banner(icon=False)

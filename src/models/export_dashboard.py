@@ -1,15 +1,18 @@
-"""대시보드 심사역 화면용 결과를 저장한다. API(/metrics)는 이 파일만 읽는다 (데이터 불필요).
+"""대시보드 심사역 화면용 결과를 저장한다. API는 이 파일만 읽는다 (데이터 불필요).
 
-  models/review_stats_v1.0.json  05 심사 통계: Test 고객 22,500명을 신청 고객으로 보고 최종 모델(기준 DECISION_THRESHOLD)로
-                                 심사한 승인율, 씬파일러 승인율, 등급별 고객 수, 거절 사유 1순위, 승인 고객의 실제 부도율,
-                                 대안 데이터로 달라진 씬파일러 승인율 (전통 변수만 쓴 모델과 비교)
-  models/shap_global_v1.0.json   04 전체 항목별 영향도: 변수 22개의 평균 |SHAP|, 비중, 방향(값이 클수록 위험 ↑/↓), 전통/대안 비중
+  models/review_stats_v1.0.json  05 심사 통계 (API /review-stats): Test 고객 22,500명을 신청 고객으로 보고 최종 모델
+                                 (기준 DECISION_THRESHOLD)로 심사한 승인율, 씬파일러 승인율, 등급별 고객 수, 거절 사유 1순위,
+                                 승인 고객의 실제 부도율, 대안 데이터로 달라진 씬파일러 승인율 (전통 변수만 쓴 모델과 비교)
+  models/shap_global_v1.0.json   04 전체 항목별 영향도 (API /explain/global): 변수 22개의 평균 |SHAP|, 비중,
+                                 방향(값이 클수록 위험 ↑/↓), 전통/대안 비중, Dependence Plot 1·2위 변수와 색 변수
 
 계산 규칙
+  - 신용 점수·등급: src/models/scoring.py (API /predict와 같은 규칙, 점수는 내림)
   - 거절 사유 1순위: src/explainer/reasons.py explain()과 같다 (부도 위험을 올린 변수 중 기여가 가장 큰 것,
     기여 MIN_SHAP 이하와 나이는 제외, 표시 컬럼은 값이 1일 때만)
   - 평균 |SHAP|: notebooks/08_shap_global.py와 같다 (Test 1,000명 샘플 seed 42, 방향 = 피처 값과 SHAP 값의 상관 부호)
-  - 전통 변수만 쓴 모델: src/models/export_metrics.py의 씬파일러 uplift와 같은 방법으로 다시 학습한다 (약 30초)
+  - 전통 변수만 쓴 모델: 최종 모델과 같은 Reweighting 가중치로 학습한다 (src/fairness/mitigation.py train_reweighted,
+    src/models/export_metrics.py의 씬파일러 uplift와 같은 방법, 약 30초)
 
 실행 (프로젝트 루트에서, data/processed와 models/가 있어야 한다):
     python -X utf8 -m src.models.export_dashboard
@@ -22,11 +25,12 @@ import numpy as np
 import pandas as pd
 
 from src.config import (
-    ALT_COLS, CREDIT_SCORE_MAX, DECISION_THRESHOLD, FEATURE_GROUPS, MODEL_VERSION, NEAR_THRESHOLD_BAND, RANDOM_STATE,
+    ALT_COLS, DECISION_THRESHOLD, FEATURE_GROUPS, FINAL_MODEL_NAME, NEAR_THRESHOLD_BAND, RANDOM_STATE,
     REVIEW_STATS_PATH, RISK_GRADES, SHAP_GLOBAL_PATH, TARGET,
 )
 from src.explainer.features import FEATURE_INFO, label
 from src.explainer.reasons import EXCLUDED_FEATURES, MIN_SHAP
+from src.models.scoring import credit_scores, risk_grade
 
 SHAP_SAMPLE = 1000    # 평균 |SHAP| 계산에 쓰는 Test 고객 수 (notebooks/08_shap_global.py와 같게)
 TOP_REASONS = 7       # 거절 사유 1순위 표에 따로 보여줄 변수 수. 나머지는 '기타'로 묶는다
@@ -37,11 +41,8 @@ OTHER = "other"
 # 계산 (데이터 없이 테스트할 수 있게 배열만 받는다)
 # ---------------------------------------------------------------------------
 def grade_of(score: int) -> str:
-    """신용 점수 -> 등급 (API service.risk_grade와 같은 규칙, config.RISK_GRADES)."""
-    for grade, lower, _ in RISK_GRADES:
-        if score >= lower:
-            return grade
-    return RISK_GRADES[-1][0]
+    """신용 점수 -> 등급 (API /predict와 같은 규칙: src/models/scoring.py)."""
+    return risk_grade(score)[0]
 
 
 def top_reason(shap_row: np.ndarray, flags: dict[str, float], features: list[str]) -> str | None:
@@ -76,7 +77,7 @@ def review_stats(y, proba, is_thin, top1: list[str | None], proba_traditional,
     def default_rate(mask) -> float | None:
         return float(y[mask].mean()) if mask.any() else None
 
-    scores = np.round((1 - proba) * CREDIT_SCORE_MAX).astype(int)
+    scores = credit_scores(proba)
     grades = np.array([grade_of(s) for s in scores])
     near = np.abs(proba - threshold) <= near_band
 
@@ -159,7 +160,7 @@ def export_dashboard(save: bool = True) -> tuple[dict, dict]:
 
     from src.data.pipeline import load_processed_splits
     from src.explainer.shap_explainer import compute_shap, load_model
-    from src.models.estimators import build_final_model, load_best_params
+    from src.fairness.mitigation import train_reweighted
     from src.models.export_metrics import N_JOBS
 
     splits = load_processed_splits()
@@ -179,17 +180,14 @@ def export_dashboard(save: bool = True) -> tuple[dict, dict]:
     for row_shap, i in zip(shap_rejected, rejected_idx):
         top1[i] = top_reason(row_shap, flags[i], features)
 
-    # 전통 변수만 쓴 모델 (export_metrics.thin_filer_uplift와 같은 방법)
-    best = load_best_params()["xgboost"]
-    scale_pos = (train[TARGET] == 0).sum() / (train[TARGET] == 1).sum()
+    # 전통 변수만 쓴 모델 (최종 모델과 같은 Reweighting 가중치, export_metrics.thin_filer_uplift와 같은 방법)
     traditional_cols = FEATURE_GROUPS["traditional"]
-    traditional = build_final_model("xgboost", best["imbalance_method"], best["params"], scale_pos).set_params(n_jobs=N_JOBS)
-    traditional.fit(train[traditional_cols], train[TARGET])
+    traditional = train_reweighted(train, "xgboost", features=traditional_cols, n_jobs=N_JOBS)
     proba_trad = traditional.predict_proba(test[traditional_cols])[:, 1]
 
     stats = review_stats(test[TARGET], proba, test["is_thin_filer"] == 1, top1, proba_trad)
     stats |= {"description": "Test 고객을 신청 고객으로 보고 최종 모델로 심사한 결과 (대시보드 심사 통계용)",
-              "created_at": datetime.now().isoformat(timespec="seconds"), "model": MODEL_VERSION}
+              "created_at": datetime.now().isoformat(timespec="seconds"), "model": FINAL_MODEL_NAME}
 
     # 평균 |SHAP| (notebooks/08_shap_global.py와 같은 샘플)
     sample = test[features].sample(SHAP_SAMPLE, random_state=RANDOM_STATE)
@@ -202,7 +200,7 @@ def export_dashboard(save: bool = True) -> tuple[dict, dict]:
         dependence.append({"rank": rank, "feature": row["feature"], "feature_name_kr": row["feature_name_kr"],
                            "color_feature": color, "color_feature_kr": label(color)})
     global_shap = {"description": "변수별 평균 |SHAP| (대시보드 전체 항목별 영향도용)",
-                   "created_at": datetime.now().isoformat(timespec="seconds"), "model": MODEL_VERSION,
+                   "created_at": datetime.now().isoformat(timespec="seconds"), "model": FINAL_MODEL_NAME,
                    "sample_size": SHAP_SAMPLE, **importance, "dependence": dependence}
 
     if save:
