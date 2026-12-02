@@ -282,24 +282,24 @@ class ApplicationCreate(BaseModel):
 
 
 class ApplicationSummary(BaseModel):
-    """신청 목록 한 줄 (GET /applications). 설명(explain)은 1건 조회에서만 준다."""
+    """신청 목록 한 줄 (GET /applications). 심사 때 넣은 값과 설명(explain)은 1건 조회에서만 준다."""
 
     id: str = Field(description="신청번호 A-YYMM-0001")
     name: str
     masked_name: str = Field(description="가운데 글자를 가린 이름 (화면 표시용)")
     age: int
-    applied_at: datetime
+    dependents: int | None
+    monthly_income: float | None
+    applied_at: datetime = Field(description="신청 일시 (한국 시간, +09:00)")
     status: ApplicationStatus
     reviewer: str | None
-    decided_at: datetime | None
+    decided_at: datetime | None = Field(description="심사 일시 (한국 시간, +09:00). 대기 중이면 null")
     predict: PredictResponse | None = Field(description="심사 결과 (대기 중이면 null)")
 
 
 class Application(ApplicationSummary):
     """신청 1건 (GET /applications/{id}, POST /applications/{id}/review)."""
 
-    dependents: int | None
-    monthly_income: float | None
     customer_input: dict[str, float | None] | None = Field(description="심사 때 넣은 값 15개 (원래 컬럼명)")
     explain: LocalExplainResponse | None = Field(description="거절 사유·SHAP 값·Waterfall Plot (대기 중이면 null)")
 

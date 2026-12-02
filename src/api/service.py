@@ -199,7 +199,7 @@ def mitigation(attribute: str) -> dict:
             "di_ratio": round(block["di_ratio"], 4),
             "tpr_diff": round(block["equalized_odds_tpr_diff"], 4),
             "fpr_diff": round(block["equalized_odds_fpr_diff"], 4),
-            "auc": round(results[stage]["performance"]["auc"], 4),
+            "auc": round(results[stage]["performance"]["auc"], 6),   # 화면이 소수 3자리로 다시 반올림해도 /metrics와 같게 (0.8545 -> 0.855 방지)
             "group_approval_rates": _approval_rates(block),
             "is_fair": all(checks.values()),
         }

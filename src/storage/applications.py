@@ -6,7 +6,7 @@ API만 이 모듈을 쓴다 (대시보드 → API → DB). 대시보드는 /appl
 표 applications
   id                                  신청번호 A-YYMM-0001 (seq로 만든다)
   name, age, dependents, monthly_income   고객이 신청서에 쓴 값 (부양가족 수·월소득은 없으면 NULL, 월소득은 미국 달러)
-  applied_at, decided_at              신청 일시, 심사 일시 (ISO 문자열)
+  applied_at, decided_at              신청 일시, 심사 일시 (한국 시간 ISO 문자열, 예: 2026-12-03T04:34:00+09:00)
   status                              대기 / 승인 / 거절
   reviewer                            담당 심사역
   customer_input, predict, explain    심사 때 넣은 값 15개, /predict·/explain/local 응답 (JSON 문자열)
@@ -15,13 +15,14 @@ API만 이 모듈을 쓴다 (대시보드 → API → DB). 대시보드는 /appl
 import json
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from src.config import APP_DB_PATH
 
 DB_PATH: Path = APP_DB_PATH   # 테스트는 이 값을 임시 파일로 바꾼다
+KST = timezone(timedelta(hours=9), "KST")   # Docker 컨테이너 시계는 UTC라서, 화면에 한국 시간이 보이도록 시간대를 붙여 저장한다
 
 STATUS_PENDING = "대기"
 STATUS_APPROVED = "승인"
@@ -55,6 +56,11 @@ class AlreadyReviewed(Exception):
     """이미 심사한 신청을 다시 심사하려고 함."""
 
 
+def _now() -> datetime:
+    """지금 한국 시간 (시간대 포함)."""
+    return datetime.now(KST)
+
+
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10)
@@ -84,7 +90,7 @@ def mask_name(name: str) -> str:
 
 def create_application(name: str, age: int, dependents: int | None, monthly_income: float | None) -> dict[str, Any]:
     """고객 신청서 저장. 신청번호는 A-YYMM-0001 형식 (끝 번호는 전체 신청 순번)."""
-    now = datetime.now()
+    now = _now()
     conn = _connect()
     try:
         with conn:   # 하나의 트랜잭션: 임시 번호로 넣고, 순번이 정해지면 신청번호로 바꾼다
@@ -129,7 +135,7 @@ def save_review(app_id: str, customer_input: dict[str, Any], predict: dict[str, 
             cur = conn.execute(
                 "UPDATE applications SET status = ?, reviewer = ?, decided_at = ?, customer_input = ?, predict = ?, "
                 "explain = ? WHERE id = ? AND status = ?",
-                (status, reviewer, datetime.now().isoformat(timespec="seconds"),
+                (status, reviewer, _now().isoformat(timespec="seconds"),
                  json.dumps(customer_input, ensure_ascii=False), json.dumps(predict, ensure_ascii=False),
                  json.dumps(explain, ensure_ascii=False), app_id, STATUS_PENDING),
             )

@@ -134,11 +134,13 @@ def test_fairness_attributes(client: TestClient) -> None:
     assert client.get("/fairness", params={"attribute": "race"}).status_code == 422
 
 
-def test_mitigation_has_before_after_auc(client):
+def test_mitigation_has_before_after_auc(client: TestClient) -> None:
     body = client.get("/fairness/mitigation", params={"attribute": "age_band"}).json()
     for stage in ("before", "after"):
         assert {"di_ratio", "tpr_diff", "fpr_diff", "auc"} <= set(body[stage])
     assert body["auc_drop"] == pytest.approx(body["before"]["auc"] - body["after"]["auc"], abs=1e-3)
+    # 완화 후 = 최종 모델이라 /metrics의 AUC와 같아야 한다 (화면이 소수 3자리로 보여도 0.854로 같게)
+    assert body["after"]["auc"] == pytest.approx(client.get("/metrics").json()["auc"], abs=1e-6)
 
 
 def test_metrics_keys(client: TestClient) -> None:
@@ -164,12 +166,15 @@ def test_application_flow_apply_review_result(client: TestClient, temp_db: None)
     assert created.status_code == 201
     app_ = created.json()
     assert app_["status"] == "대기" and app_["masked_name"] == "장*영" and app_["predict"] is None
-    assert [a["id"] for a in client.get("/applications").json()] == [app_["id"]]
+    assert app_["applied_at"].endswith("+09:00")   # 한국 시간으로 저장 (Docker 컨테이너 시계는 UTC)
+    rows = client.get("/applications").json()
+    assert [a["id"] for a in rows] == [app_["id"]]
+    assert rows[0]["dependents"] == 2 and rows[0]["monthly_income"] == 2500   # 심사 대기 목록 표의 열
 
     reviewed = client.post(f"/applications/{app_['id']}/review", json={"customer": RISKY, "reviewer": "담당 심사역"})
     assert reviewed.status_code == 200
     body = reviewed.json()
-    assert body["status"] == "거절" and body["reviewer"] == "담당 심사역"
+    assert body["status"] == "거절" and body["reviewer"] == "담당 심사역" and body["decided_at"].endswith("+09:00")
     assert body["predict"]["risk_grade"] == "E" and body["predict"]["model_version"] == FINAL_MODEL_NAME
     assert body["explain"]["waterfall_plot"] and body["customer_input"]["DebtRatio"] == RISKY["DebtRatio"]
     assert client.get(f"/applications/{app_['id']}").json()["status"] == "거절"
