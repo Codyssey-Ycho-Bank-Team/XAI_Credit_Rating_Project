@@ -17,6 +17,7 @@ PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"         # 파이프라인 �
 MODEL_DIR = PROJECT_ROOT / "models"                         # 학습된 모델 저장 폴더
 PREPROCESSOR_PATH = MODEL_DIR / "preprocessor_v1.0.joblib"  # 학습된 전처리기 저장 경로
 FINAL_MODEL_PATH = MODEL_DIR / "xgboost_reweighted_v1.0.joblib"   # 실제 심사에 쓰는 최종 모델: Reweighting 완화 모델 (src/fairness/mitigation.py가 저장·Registry 등록)
+FINAL_MODEL_NAME = FINAL_MODEL_PATH.stem                     # 최종 모델 이름 (API /health·/predict 응답, 결과 JSON의 model)
 ANOVA_RESULTS_PATH = MODEL_DIR / "anova_results_v1.0.json"  # ANOVA 검증 결과 저장 경로 (API /anova가 읽는다)
 FAIRNESS_RESULTS_PATH = MODEL_DIR / "fairness_results_v1.0.json"   # 공정성 완화 전/후 결과 저장 경로 (API /fairness, /fairness/mitigation이 읽는다)
 
@@ -125,10 +126,9 @@ EO_MAX_DIFF = 0.10                   # Equalized Odds: 집단 간 TPR·FPR 차�
 MITIGATION_ATTRIBUTE = "age_group"   # Reweighting으로 완화할 보호 속성 (편향 강도 0 데이터에서 기준을 벗어난 속성)
 
 # API 서버 (src/api/)
-MODEL_VERSION = "xgboost_v1.0"                                      # /health, /predict 응답에 넣는 최종 모델 버전
 DECISION_THRESHOLD = float(os.getenv("DECISION_THRESHOLD", "0.5"))  # 부도 확률이 이 값 이상이면 REJECTED (train.py와 같은 환경 변수)
-CREDIT_SCORE_MAX = 1000                                             # 신용 점수 = round((1 - 부도 확률) × 1000)
-RISK_GRADES = [   # (등급, 신용 점수 하한, 위험 수준). 위에서부터 처음 만족하는 등급. E(500 미만)는 부도 확률 0.5 이상 = 거절 구간
+CREDIT_SCORE_MAX = 1000                                             # 신용 점수 = 내림((1 - 부도 확률) × 1000) (src/models/scoring.py)
+RISK_GRADES = [   # (등급, 신용 점수 하한, 위험 수준). 위에서부터 처음 만족하는 등급. E(500 미만) = 부도 확률 0.5 초과 = 거절
     ("A", 900, "LOW"),       # 부도 확률 10% 미만
     ("B", 800, "LOW"),       # 10% ~ 20%
     ("C", 650, "MEDIUM"),    # 20% ~ 35%
@@ -136,14 +136,15 @@ RISK_GRADES = [   # (등급, 신용 점수 하한, 위험 수준). 위에서부�
     ("E", 0, "HIGH"),        # 50% 이상
 ]
 METRICS_RESULTS_PATH = MODEL_DIR / "metrics_results_v1.0.json"     # Test 성능·곡선·혼동행렬 (API /metrics가 읽는다)
-REVIEW_STATS_PATH = MODEL_DIR / "review_stats_v1.0.json"           # 심사 통계 (Test 고객을 신청 고객으로 본 승인율·등급·거절 사유). API /metrics가 읽는다
-SHAP_GLOBAL_PATH = MODEL_DIR / "shap_global_v1.0.json"             # 전체 항목별 영향도 (변수별 평균 |SHAP|·비중·방향). API /metrics가 읽는다
+REVIEW_STATS_PATH = MODEL_DIR / "review_stats_v1.0.json"           # 심사 통계 (Test 고객을 신청 고객으로 본 승인율·등급·거절 사유). API /review-stats가 읽는다
+SHAP_GLOBAL_PATH = MODEL_DIR / "shap_global_v1.0.json"             # 전체 항목별 영향도 (변수별 평균 |SHAP|·비중·방향). API /explain/global이 읽는다
 NEAR_THRESHOLD_BAND = 0.05          # 심사 통계의 "기준 근처 고객": |부도 확률 - DECISION_THRESHOLD| <= 이 값
 PLOT_DIR = PROJECT_ROOT / "docs"                                    # 전역 SHAP 그림 위치 (notebooks/08_shap_global.py가 저장)
 SUMMARY_PLOT_PATH = PLOT_DIR / "shap_summary.png"
-DEPENDENCE_PLOT_PATHS = {   # Dependence Plot: {변수명: 그림}. 08_shap_global.py [결과] 주석의 중요도 순 상위 2개
-    "utility_payment_rate": PLOT_DIR / "shap_dependence_top1.png",
-    "telecom_payment_rate": PLOT_DIR / "shap_dependence_top2.png",
-}
+DEPENDENCE_PLOT_PATHS = [   # Dependence Plot 그림 (중요도 1위, 2위 순서). 변수 이름은 SHAP_GLOBAL_PATH의 dependence에서 읽는다
+    PLOT_DIR / "shap_dependence_top1.png",
+    PLOT_DIR / "shap_dependence_top2.png",
+]
+APP_DB_PATH = Path(os.getenv("APP_DB_PATH", str(PROJECT_ROOT / "data" / "app" / "applications.db")))   # 신청 건 저장 (SQLite, Git 제외)
 PERFORMANCE_TARGETS = {"auc": 0.78, "ks": 0.28, "psi": 0.1, "thin_filer_auc_uplift": 0.03}   # 과제 성능 목표 (psi만 '미만')
 AUC_DROP_MAX = 0.02                 # 공정성 보정 후 허용하는 AUC 하락폭

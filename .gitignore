@@ -12,6 +12,7 @@ data/raw/
 
 # 파이프라인 결과 (python -m src.data.pipeline으로 다시 만들 수 있음)
 data/processed/
+data/app/
 
 # 개인 학습 자료, 과제 원문
 개념 설명/

@@ -3,8 +3,8 @@
 저장 내용: AUC, KS, Precision, Recall, F1, PSI, 혼동행렬, ROC 곡선, Precision-Recall 곡선, 씬파일러 AUC uplift.
 곡선은 대시보드가 그릴 수 있게 점 개수를 CURVE_POINTS개 안팎으로 줄여 저장한다.
 
-씬파일러 uplift는 notebooks/05_thin_filter_uplift.py와 같은 방법(전통 17개 vs 통합 22개 XGBoost, 같은 하이퍼파라미터)으로
-다시 학습해 계산한다 (약 1분).
+씬파일러 uplift는 notebooks/05_thin_filter_uplift.py와 같은 방법(전통 17개 vs 통합 22개 XGBoost, 같은 하이퍼파라미터,
+최종 모델과 같은 Reweighting 가중치)으로 다시 학습해 계산한다 (약 1분).
 
 실행 (프로젝트 루트에서, data/processed와 models/가 있어야 한다):
     python -X utf8 -m src.models.export_metrics
@@ -14,12 +14,13 @@ import json
 from datetime import datetime
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import confusion_matrix, precision_recall_curve, roc_auc_score, roc_curve
 
-from src.config import DECISION_THRESHOLD, FEATURE_GROUPS, METRICS_RESULTS_PATH, MODEL_VERSION, TARGET
+from src.config import DECISION_THRESHOLD, FEATURE_GROUPS, FINAL_MODEL_NAME, METRICS_RESULTS_PATH, TARGET
 from src.data.pipeline import load_processed_splits
 from src.explainer.shap_explainer import load_model
-from src.models.estimators import build_final_model, load_best_params
+from src.fairness.mitigation import train_reweighted
 from src.models.metrics import calculate_psi, classification_metrics
 
 CURVE_POINTS = 200   # 곡선 하나에 저장할 점 개수 (대략)
@@ -45,7 +46,7 @@ def export_metrics(save: bool = True) -> dict:
     result = {
         "description": "최종 모델의 Test 성능 (API /metrics용)",
         "created_at": datetime.now().isoformat(timespec="seconds"),
-        "model": MODEL_VERSION,
+        "model": FINAL_MODEL_NAME,
         "split": "test",
         "threshold": DECISION_THRESHOLD,
         "n": int(len(y_test)),
@@ -62,17 +63,15 @@ def export_metrics(save: bool = True) -> dict:
     return result
 
 
-def thin_filer_uplift(train, test) -> dict:
-    """씬파일러 집단에서 통합 모델 AUC - 전통 모델 AUC (notebooks/05_thin_filter_uplift.py와 같은 방법)."""
-    best = load_best_params()["xgboost"]
-    y_train, y_test = train[TARGET], test[TARGET]
-    scale_pos = (y_train == 0).sum() / (y_train == 1).sum()
+def thin_filer_uplift(train: pd.DataFrame, test: pd.DataFrame) -> dict[str, float]:
+    """씬파일러 집단에서 통합 모델 AUC - 전통 모델 AUC (notebooks/05_thin_filter_uplift.py와 같은 방법).
+    두 모델 모두 최종 모델과 같은 Reweighting 가중치로 학습해, 피처 조합만 다르게 한다."""
+    y_test = test[TARGET]
     is_thin = (test["is_thin_filer"] == 1).to_numpy()
     auc = {}
     for group in ["traditional", "combined"]:
         cols = FEATURE_GROUPS[group]
-        model = build_final_model("xgboost", best["imbalance_method"], best["params"], scale_pos).set_params(n_jobs=N_JOBS)
-        model.fit(train[cols], y_train)
+        model = train_reweighted(train, "xgboost", features=cols, n_jobs=N_JOBS)
         pred = model.predict_proba(test[cols])[:, 1]
         auc[group] = float(roc_auc_score(y_test[is_thin], pred[is_thin]))
     return {

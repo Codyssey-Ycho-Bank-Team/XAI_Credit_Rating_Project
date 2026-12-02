@@ -148,14 +148,22 @@ def reweighting_weights(y: pd.Series, groups: pd.Series) -> pd.Series:
     return pd.Series([table[(group, label)] for group, label in zip(groups, y)], index=y.index)
 
 
-def train_reweighted(train: pd.DataFrame, algorithm: str) -> BaseEstimator:
-    """완화 전 모델과 같은 설정(best_params.json)으로, Reweighting 가중치를 주고 Train 전체로 다시 학습한다 (최종 모델)."""
-    X, y = train[FEATURE_COLS], train[TARGET]
+def train_reweighted(train: pd.DataFrame, algorithm: str, features: list[str] = FEATURE_COLS,
+                     n_jobs: int | None = None) -> BaseEstimator:
+    """완화 전 모델과 같은 설정(best_params.json)으로, Reweighting 가중치를 주고 Train 전체로 다시 학습한다 (최종 모델).
+
+    features: 기본은 통합 22개(최종 모델). 전통 17개를 주면 씬파일러 비교용 전통 모델을 같은 방법으로 학습한다
+              (notebooks/05, src/models/export_metrics.py, src/models/export_dashboard.py).
+    n_jobs: 스레드 수. 스레드 수가 바뀌면 AUC 넷째 자리가 달라져서, 05 노트북과 같은 값을 내야 할 때 고정한다.
+    """
+    X, y = train[features], train[TARGET]
     best = load_best_params()[algorithm]
     scale_pos_weight = float((y == 0).sum() / (y == 1).sum())
     model = build_final_model(algorithm, best["imbalance_method"], best["params"], scale_pos_weight)
     if isinstance(model, Pipeline):   # SMOTE가 데이터를 새로 만들면 고객별 가중치와 줄이 맞지 않는다
         raise ValueError("SMOTE를 쓰는 모델에는 Reweighting 가중치를 그대로 넣을 수 없습니다.")
+    if n_jobs is not None:
+        model.set_params(n_jobs=n_jobs)
     weights = reweighting_weights(y, train[MITIGATION_ATTRIBUTE])
     return model.fit(X, y, sample_weight=weights.to_numpy())
 

@@ -83,7 +83,8 @@ with cust_body():
         @st.fragment(run_every=5)
         def watch_status(app_id: str) -> None:
             """심사가 끝나면 화면 전체를 다시 그려 결과를 보여준다 (5초마다 확인, 피그마에 새로고침 버튼 없음)."""
-            if get_application(app_id)["status"] != STATUS_PENDING:
+            latest = get_application(app_id)
+            if latest is not None and latest["status"] != STATUS_PENDING:
                 st.rerun()
 
         watch_status(app["id"])

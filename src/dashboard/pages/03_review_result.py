@@ -1,6 +1,6 @@
 """심사역 03 심사 결과 (과제 탭 '고객 심사'의 결과 + 'XAI 분석'의 거절 사유 Top 5·개별 Waterfall Plot).
 
-02 심사 실행에서 받은 POST /predict, /explain 응답(신청 건에 저장)을 표시만 한다. 그림은 API가 그린 base64 PNG.
+02 심사 실행에서 API가 계산해 신청 건에 저장한 결과(GET /applications/{신청번호})를 표시만 한다. 그림은 API가 그린 base64 PNG.
 """
 
 import streamlit as st

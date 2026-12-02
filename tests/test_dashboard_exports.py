@@ -1,4 +1,4 @@
-"""src/models/export_dashboard.py 계산 함수와 /metrics의 대시보드용 키 테스트 (데이터 없이 돈다)."""
+"""src/models/export_dashboard.py 계산 함수와 대시보드 화면용 엔드포인트(/review-stats, /explain/global) 키 테스트 (데이터 없이 돈다)."""
 
 import numpy as np
 import pytest
@@ -43,6 +43,15 @@ def test_review_stats_counts():
     assert s["alt_data_effect"]["final_approval_rate"] == pytest.approx(1 / 3)
 
 
+def test_review_stats_grade_e_equals_rejected() -> None:
+    """점수 내림(src/models/scoring.py): 거절(부도 확률 0.5 초과)은 모두 E등급. 0.4996은 500점 D등급(승인)."""
+    proba = np.array([0.5004, 0.4996, 0.9, 0.1])
+    s = review_stats(np.zeros(4), proba, np.zeros(4), [None] * 4, proba, threshold=0.5)
+    grades = {g["grade"]: g["total"] for g in s["grades"]}
+    assert grades["E"] == s["rejected_count"] == 2
+    assert grades["D"] == 1 and grades["A"] == 1
+
+
 def test_shap_importance_shares_and_direction():
     rng = np.random.default_rng(0)
     X = rng.normal(size=(200, 3))
@@ -56,16 +65,11 @@ def test_shap_importance_shares_and_direction():
     assert out["group_share"]["alternative"] == pytest.approx(rows["telecom_payment_rate"]["share"])
 
 
-def test_metrics_includes_dashboard_keys():
-    customer = {col: 0 for col in ["NumberOfOpenCreditLinesAndLoans", "NumberRealEstateLoansOrLines",
-                                   "NumberOfTime30-59DaysPastDueNotWorse", "NumberOfTime60-89DaysPastDueNotWorse",
-                                   "NumberOfTimes90DaysLate", "NumberOfDependents", "regular_payment_count",
-                                   "app_login_frequency"]}
-    customer |= {"age": 40, "MonthlyIncome": 5000, "DebtRatio": 0.3, "RevolvingUtilizationOfUnsecuredLines": 0.2,
-                 "telecom_payment_rate": 0.9, "utility_payment_rate": 0.9, "spending_consistency": 60}
+def test_dashboard_endpoints_have_screen_keys() -> None:
+    """05 심사 통계(/review-stats)와 04 전체 항목별 영향도(/explain/global) 화면이 쓰는 키가 있는지."""
     with TestClient(app) as client:
-        m = client.get("/metrics").json()
-        assert "review_stats" in m                                  # 결과 파일이 없으면 null
-        assert {"importance", "summary_plot", "dependence_plots", "dependence"} <= set(m["shap_global"])
-        assert client.post("/predict", json=customer).status_code == 200   # 기존 응답은 그대로
-    assert len(FEATURE_COLS) == 22
+        stats = client.get("/review-stats").json()
+        assert {"near_threshold", "grades", "top1_reasons", "approved_default_rate", "alt_data_effect"} <= set(stats)
+        impact = client.get("/explain/global").json()
+        assert {"importance", "group_share", "sample_size", "dependence", "summary_plot"} <= set(impact)
+        assert len(impact["importance"]) == len(FEATURE_COLS) == 22

@@ -1,13 +1,13 @@
-"""심사역 05 심사 통계. GET /metrics의 review_stats를 표시한다.
+"""심사역 05 심사 통계. GET /review-stats를 표시한다.
 
 Test 고객을 신청 고객으로 보고 최종 모델로 심사한 결과다 (models/review_stats_v1.0.json,
-python -X utf8 -m src.models.export_dashboard로 만든다). 파일이 없으면 빈 상태를 보여준다.
+python -X utf8 -m src.models.export_dashboard로 만든다). 파일이 없으면 API가 503을 돌려줘 에러 상태를 보여준다.
 """
 
 import streamlit as st
 
 from api_client import get, show_error
-from common import empty, header, html, setup, sidebar, stat_cards
+from common import header, html, setup, sidebar, stat_cards
 
 setup("심사 통계")
 sidebar(1)
@@ -54,19 +54,9 @@ def bar_rows(rows: list[tuple[str, float, str, str]], scale: float) -> str:
     )
 
 
-m = get("/metrics")
-if m is None:
+s = get("/review-stats")
+if s is None:   # 서버 연결 실패, 또는 결과 파일이 없어 API가 503을 돌려줌
     show_error("retry_stats")
-    st.stop()
-if "review_stats" not in m:   # 키를 추가하기 전 API (예: 다시 빌드하지 않은 Docker 이미지)
-    with st.container(border=True, key="card_old_api"):
-        html('<div class="card-title">심사 통계</div>' + empty("API가 이전 버전이라 이 화면의 데이터(/metrics의 review_stats)가 없습니다. API를 다시 만들어 켜세요: <code>docker-compose up -d --build api</code>"))
-    st.stop()
-s = m.get("review_stats")   # 결과 파일이 없으면 None
-if not s:
-    with st.container(border=True, key="card_stats_empty"):
-        html('<div class="card-title">심사 통계</div>'
-             + empty("심사 통계 결과가 없습니다. 데이터가 있는 PC에서 <code>python -X utf8 -m src.models.export_dashboard</code>를 실행하세요."))
     st.stop()
 
 html(f'<div class="stats-note">Test 고객 {s["n"]:,}명을 신청 고객으로 보고 최종 모델(기준 {s["threshold"]})로 계산했습니다.</div>')

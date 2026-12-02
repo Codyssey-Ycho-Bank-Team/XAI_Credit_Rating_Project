@@ -1,15 +1,16 @@
 """심사역 02 심사 실행 (과제 탭 '고객 심사'의 입력 폼). 대기 목록의 [심사하기]로 들어온다 (?app=신청번호).
 
 고객이 신청서에 쓴 나이·월소득·부양가족 수는 그대로 보여주고(수정 불가), 나머지 금융 정보와 대안 데이터는 심사역이 입력한다.
-[심사 실행] -> POST /predict, POST /explain (버튼을 누를 때만 호출) -> 결과를 신청 건에 저장 -> 03 심사 결과로 이동.
+[심사 실행] -> POST /applications/{신청번호}/review (버튼을 누를 때만 호출. API가 점수·거절 사유·Waterfall을 계산해 신청 건에 저장)
+-> 03 심사 결과로 이동.
 입력 위젯을 바꾸면 화면만 다시 그려지고 API는 부르지 않는다 (슬라이더 값을 라벨 오른쪽에 바로 보여주려고 st.form을 쓰지 않음).
 """
 
 import streamlit as st
 
-from api_client import EXPLAIN_TIMEOUT, SPINNER_TEXT, call_api, health
+from api_client import SPINNER_TEXT, health
 from common import REVIEWER_NAME, empty, header, html, setup, sidebar
-from store import STATUS_PENDING, get_application, save_review
+from store import STATUS_PENDING, get_application, review_application
 
 setup("심사 실행")
 sidebar(0)   # 메뉴에 없는 화면 -> '심사 대기 목록'을 켠다
@@ -134,10 +135,8 @@ if submitted:
         "regular_payment_count": regular, "app_login_frequency": login,
     }
     with st.spinner(SPINNER_TEXT):
-        predict = call_api("POST", "/predict", customer)
-        explain = call_api("POST", "/explain", customer, timeout=EXPLAIN_TIMEOUT) if predict else None
-    if predict is None or explain is None:
+        reviewed = review_application(app["id"], customer, REVIEWER_NAME)
+    if reviewed is None:
         st.error("FastAPI 서버와의 통신에 실패했습니다.")
     else:
-        save_review(app["id"], customer, predict, explain, REVIEWER_NAME)
         st.switch_page("pages/03_review_result.py")

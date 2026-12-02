@@ -1,0 +1,115 @@
+{
+  "n": 22500,
+  "threshold": 0.5,
+  "approval_rate": 0.7605333333333333,
+  "approved_count": 17112,
+  "rejected_count": 5388,
+  "rejection_rate": 0.23946666666666666,
+  "thin_filer_count": 6668,
+  "thin_filer_ratio": 0.29635555555555554,
+  "thin_filer_approval_rate": 0.7438512297540492,
+  "normal_approval_rate": 0.7675593734209196,
+  "near_threshold": {
+    "band": 0.05,
+    "count": 2033,
+    "ratio": 0.09035555555555555
+  },
+  "grades": [
+    {
+      "grade": "A",
+      "thin_filer": 653,
+      "normal": 2214,
+      "total": 2867
+    },
+    {
+      "grade": "B",
+      "thin_filer": 1930,
+      "normal": 4702,
+      "total": 6632
+    },
+    {
+      "grade": "C",
+      "thin_filer": 1384,
+      "normal": 2985,
+      "total": 4369
+    },
+    {
+      "grade": "D",
+      "thin_filer": 993,
+      "normal": 2251,
+      "total": 3244
+    },
+    {
+      "grade": "E",
+      "thin_filer": 1708,
+      "normal": 3680,
+      "total": 5388
+    }
+  ],
+  "top1_reasons": [
+    {
+      "feature": "app_login_frequency",
+      "feature_name_kr": "금융앱 월 접속 횟수",
+      "count": 2207,
+      "share": 0.40961395694135116
+    },
+    {
+      "feature": "NumberOfTimes90DaysLate",
+      "feature_name_kr": "90일 이상 연체 횟수",
+      "count": 704,
+      "share": 0.13066072754268745
+    },
+    {
+      "feature": "NumberOfTime30-59DaysPastDueNotWorse",
+      "feature_name_kr": "30~59일 연체 횟수",
+      "count": 697,
+      "share": 0.12936154417223458
+    },
+    {
+      "feature": "telecom_payment_rate",
+      "feature_name_kr": "통신비 정상납부율",
+      "count": 441,
+      "share": 0.08184855233853007
+    },
+    {
+      "feature": "NumberOfTime60-89DaysPastDueNotWorse",
+      "feature_name_kr": "60~89일 연체 횟수",
+      "count": 333,
+      "share": 0.06180400890868597
+    },
+    {
+      "feature": "utility_payment_rate",
+      "feature_name_kr": "공과금 정상납부율",
+      "count": 322,
+      "share": 0.05976243504083148
+    },
+    {
+      "feature": "regular_payment_count",
+      "feature_name_kr": "정기 결제 건수",
+      "count": 228,
+      "share": 0.042316258351893093
+    },
+    {
+      "feature": "other",
+      "feature_name_kr": "기타",
+      "count": 456,
+      "share": 0.08463251670378619
+    }
+  ],
+  "overall_default_rate": 0.06684444444444444,
+  "approved_default_rate": {
+    "all": 0.022206638616175785,
+    "thin_filer": 0.028225806451612902,
+    "normal": 0.019749835418038184
+  },
+  "alt_data_effect": {
+    "thin_filer_count": 6668,
+    "traditional_approval_rate": 0.6858128374325135,
+    "final_approval_rate": 0.7438512297540492,
+    "traditional_approved_default_rate": 0.02973977695167286,
+    "final_approved_default_rate": 0.028225806451612902
+  },
+  "description": "Test 고객을 신청 고객으로 보고 최종 모델로 심사한 결과 (대시보드 심사 통계용)",
+  "created_at": "2026-12-03T02:54:47",
+  "model": "xgboost_reweighted_v1.0"
+}

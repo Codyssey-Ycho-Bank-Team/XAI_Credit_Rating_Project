@@ -8,6 +8,8 @@ services:
       - "${API_PORT:-8000}:8000"
     environment:
       DECISION_THRESHOLD: ${DECISION_THRESHOLD:-0.5}   # 승인/거절 기준 부도 확률
+    volumes:
+      - ./data/app:/app/data/app            # 신청 건 DB(SQLite, applications.db)를 프로젝트 폴더에 둔다 (컨테이너를 지워도 남음, Git 제외)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
