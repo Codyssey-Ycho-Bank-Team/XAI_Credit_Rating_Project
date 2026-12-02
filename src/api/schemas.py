@@ -144,6 +144,8 @@ class MetricsResponse(BaseModel):
     targets: dict[str, float]
     meets_target: dict[str, bool]
     model: str
+    review_stats: dict | None = Field(None, description="심사 통계 (models/review_stats_v1.0.json, 없으면 null)")
+    shap_global: dict = Field(description="전체 항목별 영향도: importance, group_share, sample_size, dependence, summary_plot, dependence_plots")
 
 
 class TukeyRow(BaseModel):

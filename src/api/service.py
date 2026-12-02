@@ -14,9 +14,10 @@ import pandas as pd
 
 from src.config import (
     ANOVA_ALPHA, AUC_DROP_MAX, CREDIT_SCORE_MAX, DECISION_THRESHOLD, DEPENDENCE_PLOT_PATHS, DI_RANGE, EO_MAX_DIFF,
-    FEATURE_COLS, LATE_COLS, METRICS_RESULTS_PATH, PERFORMANCE_TARGETS, RISK_GRADES, SUMMARY_PLOT_PATH,
+    FEATURE_COLS, LATE_COLS, METRICS_RESULTS_PATH, PERFORMANCE_TARGETS, REVIEW_STATS_PATH, RISK_GRADES, SHAP_GLOBAL_PATH,
+    SUMMARY_PLOT_PATH,
 )
-from src.explainer.features import format_value
+from src.explainer.features import format_value, label
 from src.explainer.reasons import INPUT_COLS, explain
 from src.explainer.shap_explainer import compute_shap, load_model, load_preprocessor, save_waterfall, to_display_values
 from src.fairness.mitigation import load_fairness_results
@@ -200,6 +201,32 @@ def metrics() -> dict:
             "thin_filer_auc_uplift": m["thin_filer_auc_uplift"] >= t["thin_filer_auc_uplift"],
         },
         "model": m["model"],
+        "review_stats": _load_optional(REVIEW_STATS_PATH),
+        "shap_global": shap_global(),
+    }
+
+
+@lru_cache(maxsize=4)
+def _load_optional(path) -> dict | None:
+    """선택 결과 파일 (python -X utf8 -m src.models.export_dashboard로 만든다). 없으면 None -> 화면은 빈 상태."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def shap_global() -> dict:
+    """전체 항목별 영향도: 변수별 평균 |SHAP|(결과 파일이 있을 때)와 전역 그림(docs/, 학습 때 만든 그림)."""
+    data = _load_optional(SHAP_GLOBAL_PATH) or {}
+    plots = global_plots()
+    dependence = data.get("dependence") or [   # 결과 파일이 없으면 그림 파일 순서대로 (색 변수는 모름)
+        {"rank": rank, "feature": f, "feature_name_kr": label(f), "color_feature": None, "color_feature_kr": None}
+        for rank, f in enumerate(plots["dependence"], start=1)
+    ]
+    return {
+        "importance": data.get("importance", []),
+        "group_share": data.get("group_share"),
+        "sample_size": data.get("sample_size"),
+        "dependence": dependence,
+        "summary_plot": plots["summary"],
+        "dependence_plots": plots["dependence"],
     }
 
 
