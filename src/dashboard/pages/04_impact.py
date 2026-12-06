@@ -30,6 +30,8 @@ st.markdown(
 .imp-row .p { width: 40px; flex: 0 0 40px; text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--color-text-body); }
 .imp-row.head .n, .imp-row.head .track, .imp-row.head .p { font-family: var(--font-sans); font-size: 12px; color: var(--color-text-secondary); height: auto; }
 .dep-cap { font-size: 13px; color: var(--color-text-secondary); }
+.imp-note { background: var(--color-bg-subtle); border-radius: var(--radius-md); padding: 10px 14px; font-size: 13px; line-height: 1.55; color: var(--color-text-secondary); }
+.imp-note b { color: var(--color-text-heading); margin-right: 6px; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -39,6 +41,7 @@ g = get("/explain/global")
 if g is None:   # 서버 연결 실패, 또는 결과 파일이 없어 API가 503을 돌려줌
     show_error("retry_impact")
     st.stop()
+m = get("/metrics")   # '해석 주의' 안내의 씬파일러 AUC 향상(uplift). 실패하면 그 숫자만 빼고 그린다
 
 left, right = st.columns([560, 516])
 
@@ -53,6 +56,11 @@ with left:
                               "<code>python -X utf8 -m src.models.export_dashboard</code>를 실행하세요."))
         else:
             share = g["group_share"]
+            # 비중(SHAP)이 크다고 그만큼 성능을 올린 것은 아니다. 대안 변수는 전통 변수의 정보와 겹쳐 비중이 부풀려질 수 있어서
+            # (notebooks/08_shap_global.py [원인]·[결론] 2), 실제 효과인 씬파일러 AUC 향상(uplift)을 같이 보여 준다
+            uplift = m.get("thin_filer_auc_uplift") if m else None
+            effect = f" 대안 변수 효과: 씬파일러 AUC {uplift:+.3f}" if uplift is not None else ""
+            note = f'<div class="imp-note"><b>해석 주의</b>비중은 모델이 많이 쓴 정도예요 (성능 기여와 다름).{effect}</div>'
             top = max(r["share"] for r in rows) or 1
             body = "".join(
                 f'<div class="imp-row"><div class="n">{r["feature_name_kr"]}</div>'
@@ -68,6 +76,7 @@ with left:
                         <span><i style="background:{BAR_COLOR['alternative']}"></i>대안 변수 {share['alternative'] * 100:.1f}%</span>
                         <span><i style="background:{BAR_COLOR['traditional']}"></i>전통 변수 {share['traditional'] * 100:.1f}%</span>
                     </div>
+                    {note}
                     <div>
                         <div class="imp-row head"><div class="n">변수</div><div class="track">평균 |SHAP|</div>
                             <div class="d">값↑이면</div><div class="p">비중</div></div>

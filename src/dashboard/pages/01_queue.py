@@ -1,5 +1,7 @@
 """심사역 01 심사 대기 목록. 고객이 낸 신청서(GET /applications)를 보여주고, 심사하기 -> 02 심사 실행, 결과 보기 -> 03 심사 결과."""
 
+from html import escape
+
 import streamlit as st
 
 from api_client import show_error
@@ -55,7 +57,7 @@ with st.container(border=True, key="card_list"):
         f"""
         <div class="tbl-row" style="grid-template-columns:{COLS}">
             <div class="mono">{a["id"]}</div>
-            <div>{a["masked_name"]}</div>
+            <div>{escape(a["name"])}</div>
             <div class="mono">{a["applied_at"]:%m.%d %H:%M}</div>
             <div>{"없음" if a["dependents"] is None else f'{a["dependents"]}명'}</div>
             <div>{money(a["monthly_income"])}</div>

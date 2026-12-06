@@ -7,13 +7,12 @@
 import streamlit as st
 
 from common import banner, cust_body, cust_header, customer_nav, html, setup
-from store import create_application, get_application
+from store import create_application
 
 setup("대출 신청", sidebar=False, max_width=1440)
 
 ss = st.session_state
-mine = get_application(ss.get("my_app"))
-customer_nav(0, mine["masked_name"] if mine else None)
+customer_nav(0)
 
 st.markdown(
     """
