@@ -6,6 +6,8 @@
 입력 위젯을 바꾸면 화면만 다시 그려지고 API는 부르지 않는다 (슬라이더 값을 라벨 오른쪽에 바로 보여주려고 st.form을 쓰지 않음).
 """
 
+from html import escape
+
 import streamlit as st
 
 from api_client import SPINNER_TEXT, health
@@ -77,7 +79,7 @@ with st.container(border=True, key="card_run"):
             <div class="card-title">고객 정보 입력</div>
             <div class="applicant">
                 <div><div class="l">신청번호</div><div class="v">{app["id"]}</div></div>
-                <div><div class="l">고객 이름</div><div class="v">{app["masked_name"]}</div></div>
+                <div><div class="l">고객 이름</div><div class="v">{escape(app["name"])}</div></div>
                 <div><div class="l">신청 일시</div><div class="v">{app["applied_at"]:%Y.%m.%d %H:%M}</div></div>
             </div>
         </div>

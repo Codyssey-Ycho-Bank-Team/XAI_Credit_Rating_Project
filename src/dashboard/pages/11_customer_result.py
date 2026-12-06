@@ -51,7 +51,7 @@ app = get_application(st.session_state.get("my_app") or st.query_params.get("app
 if app:
     st.session_state["my_app"] = app["id"]
     st.query_params["app"] = app["id"]
-customer_nav(1, app["masked_name"] if app else None)
+customer_nav(1)
 
 with cust_body():
     if app is None:

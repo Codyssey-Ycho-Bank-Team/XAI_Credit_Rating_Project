@@ -3,6 +3,8 @@
 02 심사 실행에서 API가 계산해 신청 건에 저장한 결과(GET /applications/{신청번호})를 표시만 한다. 그림은 API가 그린 base64 PNG.
 """
 
+from html import escape
+
 import streamlit as st
 
 from api_client import b64_to_image
@@ -14,6 +16,7 @@ sidebar(0)   # 메뉴에 없는 화면 -> '심사 대기 목록'을 켠다
 header("심사 결과")
 
 TONE = {"LOW": "low", "MEDIUM": "mid", "HIGH": "high"}   # risk_level -> 토큰 이름 (--risk-high-bg 등)
+TOP_K = 5   # API가 돌려주는 사유 최대 개수 (src/explainer/reasons.py TOP_K와 같게 유지)
 
 st.markdown(
     """
@@ -50,7 +53,7 @@ tone = TONE[res["risk_level"]]
 score = res["credit_score"]
 
 html(
-    f'<div class="target"><b>심사 대상</b><span class="mono">신청번호 {app["id"]} · {app["masked_name"]} · 나이 {app["age"]} · '
+    f'<div class="target"><b>심사 대상</b><span class="mono">신청번호 {app["id"]} · {escape(app["name"])} · 나이 {app["age"]} · '
     f'신용 점수 {score} · 등급 {res["risk_grade"]} · {res["approval_status"]}</span></div>'
 )
 
@@ -89,7 +92,8 @@ with st.container(border=True, key="card_decision"):
     )
 
 # ---- 거절 사유 Top 5 · 개별 Waterfall Plot -----------------------------------
-left, right = st.columns([620, 456])
+# 피그마는 620:456. Waterfall 그림(원본 폭 약 1200px)이 456px 칸에서 글자가 너무 작아져 Waterfall 칸을 넓혔다
+left, right = st.columns([420, 656])
 with left:
     with st.container(border=True, key="card_top5"):
         reasons = exp["rejection_reasons"]
@@ -97,6 +101,12 @@ with left:
         if not reasons:
             html(f'<div class="card-title">{title}</div>' + empty("점수를 낮춘 요인이 없습니다."))
         else:
+            # 부도 위험을 올린 변수가 5개보다 적으면 있는 만큼만 나온다 (승인을 도운 변수로 채우지 않는다). 그 개수를 알려 준다
+            note = ""
+            if len(reasons) < TOP_K:
+                what = "점수를 낮춘 요인이" if approved else "거절 사유가"
+                note = (f'<div class="card-sub" style="margin-top:4px;white-space:normal">'
+                        f'이 고객은 {what} {len(reasons)}개뿐이에요</div>')
             biggest = max(abs(r["shap_contribution"]) for r in reasons) or 1
             items = "".join(
                 f"""
@@ -113,7 +123,8 @@ with left:
                 """
                 for r in reasons
             )
-            html(f'<div class="stack s16"><div class="card-title">{title}</div><div class="reasons">{items}</div></div>')
+            html(f'<div class="stack s16"><div><div class="card-title">{title}</div>{note}</div>'
+                 f'<div class="reasons">{items}</div></div>')
 
 with right:
     with st.container(border=True, key="card_wf"):

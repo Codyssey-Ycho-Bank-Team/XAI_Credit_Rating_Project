@@ -30,8 +30,8 @@ ROLE_LABEL = {"reviewer": "여신심사역", "customer": "고객", "mlops": "MLO
 # 등급 구간 안내 문구용 (등급 판정은 API가 하고, 화면은 구간 설명만 표시)
 GRADE_BANDS = [{"grade": "A", "min_score": 900}, {"grade": "B", "min_score": 800}, {"grade": "C", "min_score": 650},
                {"grade": "D", "min_score": 500}, {"grade": "E", "min_score": 0}]
-REVIEWER_NAME = os.getenv("REVIEWER_NAME", "담당 심사역")
-MLOPS_NAME = os.getenv("MLOPS_NAME", "MLOps 담당")
+REVIEWER_NAME = os.getenv("REVIEWER_NAME", "김태영")
+MLOPS_NAME = os.getenv("MLOPS_NAME", "김진환")
 
 # 심사역 메뉴 (피그마 순서, 경로는 app.py 기준). 심사 실행·결과는 대기 목록에서 들어가는 화면이라 메뉴에 없고,
 # 그 화면에 있을 때는 '심사 대기 목록'이 켜진다
@@ -670,8 +670,12 @@ CUSTOMER_PAGES = [
 ]
 
 
-def customer_nav(active: int, customer_name: str | None = None) -> None:
-    """고객 화면 상단 메뉴 바. active = CUSTOMER_PAGES 인덱스(0~1). customer_name은 가린 이름 (예: 장*영)."""
+def customer_nav(active: int) -> None:
+    """고객 화면 상단 메뉴 바. active = CUSTOMER_PAGES 인덱스(0~1).
+
+    오른쪽 위에는 로그아웃만 둔다. 피그마는 '이름 님 · 로그아웃'이지만, 로그인 없이 신청서를 내는 구조라
+    신청 전에는 없던 이름이 신청 뒤에 갑자기 생겨서 뺐다 (2026-12-06).
+    """
     with st.container(key="topbar"):
         cols = st.columns([152, 98, 98, 1012])   # 피그마: 로고 · 메뉴 2개 · 사용자
         with cols[0]:
@@ -681,8 +685,7 @@ def customer_nav(active: int, customer_name: str | None = None) -> None:
                 with st.container(key="cnav_active" if i == active else f"cnav_item_{i}"):
                     st.page_link(path, label=label, width="stretch")
         with cols[3]:
-            who = f"{customer_name} 님 · " if customer_name else ""
-            html(f'<div class="tb-user"><a href="/" target="_self">{who}로그아웃</a></div>')
+            html('<div class="tb-user"><a href="/" target="_self">로그아웃</a></div>')
 
 
 def cust_body():
